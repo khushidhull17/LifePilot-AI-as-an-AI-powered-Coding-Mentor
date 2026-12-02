@@ -72,6 +72,56 @@ test('login works and rejects incorrect credentials', async () => {
   assert.equal(success.body.user.email, payload.email);
 });
 
+test('demo login creates a ready-to-use sample account and reuses it', async () => {
+  const first = await request(app).post('/api/auth/demo');
+
+  assert.equal(first.status, 200);
+  assert.ok(first.body.token);
+  assert.equal(first.body.isDemo, true);
+  assert.equal(first.body.user.isDemo, true);
+  assert.equal(first.body.user.onboardingCompleted, true);
+  assert.equal(first.body.user.password, undefined);
+
+  const me = await request(app).get('/api/auth/me').set(authHeader(first.body.token));
+  assert.equal(me.status, 200);
+  assert.equal(me.body.user._id, first.body.user._id);
+
+  const summary = await request(app)
+    .get('/api/progress/summary')
+    .set(authHeader(first.body.token));
+
+  assert.equal(summary.status, 200);
+  assert.equal(summary.body.hasRoadmap, true);
+  assert.equal(summary.body.roadmap.totalTopics, 13);
+  assert.equal(summary.body.roadmap.completedTopics, 6);
+  assert.equal(summary.body.challenges.completed, 3);
+  assert.equal(summary.body.challenges.score, 30);
+  assert.equal(summary.body.streak.current, 7);
+  assert.equal(summary.body.streak.longest, 12);
+  assert.equal(summary.body.dailyGoal.targetMinutes, 60);
+
+  // Clicking demo a second time must reuse the account and sample data.
+  const second = await request(app).post('/api/auth/demo');
+  assert.equal(second.status, 200);
+  assert.equal(second.body.user._id, first.body.user._id);
+
+  const repeatedSummary = await request(app)
+    .get('/api/progress/summary')
+    .set(authHeader(second.body.token));
+  assert.equal(repeatedSummary.body.roadmap.id, summary.body.roadmap.id);
+  assert.equal(repeatedSummary.body.roadmap.completedTopics, 6);
+  assert.equal(repeatedSummary.body.challenges.completed, 3);
+});
+
+test('registration cannot claim the demo email', async () => {
+  const response = await request(app)
+    .post('/api/auth/register')
+    .send({ name: 'Fake Demo', email: 'demo@lifepilot.ai', password: 'password123' });
+
+  assert.equal(response.status, 409);
+  assert.equal(response.body.code, 'EMAIL_RESERVED');
+});
+
 test('profile routes are protected and profile updates are saved', async () => {
   const unauthorized = await request(app).get('/api/users/me');
   assert.equal(unauthorized.status, 401);

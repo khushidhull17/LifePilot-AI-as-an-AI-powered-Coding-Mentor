@@ -11,6 +11,7 @@ The app uses **real Gemini API responses** and **real MongoDB data** for roadmap
 ## Features
 
 - **Authentication** — registration, login, JWT sessions, hashed passwords and protected routes.
+- **One-click demo login** — the login page opens a shared sample account with a preloaded roadmap, progress and practice history. The account is created automatically on first use, so the whole app can be explored without signing up or configuring Gemini.
 - **Onboarding** — collects coding level, preferred language, daily study time and learning goal.
 - **AI roadmap generator** — Gemini creates phases, topics, explanations, time estimates, exercises and mini-projects. Progress is saved per topic.
 - **AI coding mentor** — multi-turn chat with saved history, beginner-friendly explanations, line-by-line help, hints before solutions and Hinglish support.
@@ -138,11 +139,13 @@ npm run dev
 - API: <http://localhost:5000>
 - Health check: <http://localhost:5000/api/health>
 
-Register an account, complete onboarding and generate your first roadmap.
+Register an account, complete onboarding and generate your first roadmap. In a hurry? Open <http://localhost:5173/login> and click **Explore the demo account**. It creates a shared demo user with sample content on first use and signs you straight into the dashboard.
 
 ### 4. Running without a Gemini key
 
 Set `GEMINI_API_KEY=` (blank) and restart the server. Authentication, onboarding, practice challenges and progress tracking still work. AI pages show a clear setup notice instead of failing silently or returning fake content.
+
+The demo account does not depend on Gemini: its sample roadmap, completed topics and solved challenges are seeded into MongoDB the first time someone uses the demo login. Dashboard statistics are calculated from those saved records, not hard-coded. Because the demo account is shared, changes made during a demo are visible to the next visitor.
 
 ---
 
@@ -191,6 +194,7 @@ All routes are prefixed with `/api`. Protected routes require `Authorization: Be
 | `GET` | `/health` | Public | API, database and AI configuration status |
 | `POST` | `/auth/register` | Public | Create an account and receive a JWT |
 | `POST` | `/auth/login` | Public | Log in and receive a JWT |
+| `POST` | `/auth/demo` | Public | Create or reuse the demo account and receive a JWT |
 | `GET` | `/auth/me` | Yes | Current user |
 | `GET` | `/users/me` | Yes | Profile |
 | `PATCH` | `/users/me` | Yes | Update profile and onboarding preferences |
@@ -245,6 +249,7 @@ npm test
 The tests use `mongodb-memory-server`, so they do not touch your development database. They cover:
 
 - Registration, login, duplicate emails, validation, profile isolation and password changes.
+- Demo login creation, seeded roadmap/progress data and reuse of the same demo account.
 - Roadmap statistics and topic completion, including reopening topics and cross-user access checks.
 - Practice solution hiding, one-time scoring and progress integration.
 - Agent confirmation, dismissal, ownership checks and roadmap replacement.

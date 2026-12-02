@@ -56,6 +56,13 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  const loginDemo = useCallback(async () => {
+    const { data } = await api.post('/auth/demo');
+    setToken(data.token);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const logout = useCallback(() => {
     clearToken();
     setUser(null);
@@ -69,8 +76,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout, updateUser }),
-    [user, loading, login, register, logout, updateUser]
+    () => ({ user, loading, login, register, loginDemo, logout, updateUser }),
+    [user, loading, login, register, loginDemo, logout, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

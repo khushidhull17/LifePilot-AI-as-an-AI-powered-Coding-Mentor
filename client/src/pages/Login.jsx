@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, Mail, Sparkles } from 'lucide-react';
 import AuthShell from '../components/AuthShell.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { errorMessage } from '../lib/api.js';
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, loginDemo } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -15,6 +15,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -28,6 +29,20 @@ export default function Login() {
       setError(errorMessage(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setError('');
+    setDemoLoading(true);
+    try {
+      await loginDemo();
+      // Demo onboarding is already complete, so go straight to the dashboard.
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setDemoLoading(false);
     }
   };
 
@@ -95,7 +110,7 @@ export default function Login() {
           </div>
         </div>
 
-        <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+        <button type="submit" disabled={loading || demoLoading} className="btn-primary w-full py-3">
           {loading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -105,6 +120,38 @@ export default function Login() {
             'Log in'
           )}
         </button>
+
+        <div className="relative py-1 text-center">
+          <span
+            className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-slate-200"
+            aria-hidden="true"
+          />
+          <span className="relative bg-white px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+            or
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleDemoLogin}
+          disabled={loading || demoLoading}
+          className="btn-secondary w-full py-3"
+        >
+          {demoLoading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Preparing demo...
+            </>
+          ) : (
+            <>
+              <Sparkles className="h-4 w-4 text-brand-600" />
+              Explore the demo account
+            </>
+          )}
+        </button>
+        <p className="text-center text-xs leading-relaxed text-slate-500">
+          Opens a sample account with a roadmap, progress and practice history. No signup needed.
+        </p>
       </form>
     </AuthShell>
   );
