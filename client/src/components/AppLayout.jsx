@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Menu, Sparkles, X } from 'lucide-react';
 import Sidebar from './Sidebar.jsx';
-import { navigation } from '../lib/navigation.js';
+import { adminNavigation, navigation } from '../lib/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { cn, initials } from '../lib/utils.js';
 
@@ -11,7 +11,9 @@ export default function AppLayout() {
   const location = useLocation();
   const { user } = useAuth();
 
-  const current = navigation.find((item) => location.pathname.startsWith(item.to));
+  const current = [...navigation, ...adminNavigation].find((item) =>
+    location.pathname.startsWith(item.to)
+  );
 
   useEffect(() => {
     setSidebarOpen(false);

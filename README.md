@@ -11,7 +11,9 @@ The app uses **real Gemini API responses** and **real MongoDB data** for roadmap
 ## Features
 
 - **Authentication** — registration, login, JWT sessions, hashed passwords and protected routes.
-- **One-click demo login** — the login page opens a shared sample account with a preloaded roadmap, progress and practice history. The account is created automatically on first use, so the whole app can be explored without signing up or configuring Gemini.
+- **One-click demo logins** — the login page opens a shared learner account with a preloaded roadmap, progress and practice history, or a shared superadmin account that opens the administration workspace. Both are created automatically on first use, so the whole app can be explored without signing up or configuring Gemini.
+- **Roles and permissions** — learners, administrators and superadmins, enforced by permission checks on every administration route. Administrators get read-only oversight; superadmins can change roles, suspend accounts and delete users.
+- **Admin control room** — live platform metrics, a searchable/paginated user directory, account actions and an append-only audit log, all backed by real MongoDB data.
 - **Onboarding** — collects coding level, preferred language, daily study time and learning goal.
 - **AI roadmap generator** — Gemini creates phases, topics, explanations, time estimates, exercises and mini-projects. Progress is saved per topic.
 - **AI coding mentor** — multi-turn chat with saved history, beginner-friendly explanations, line-by-line help, hints before solutions and Hinglish support.
@@ -139,7 +141,9 @@ npm run dev
 - API: <http://localhost:5000>
 - Health check: <http://localhost:5000/api/health>
 
-Register an account, complete onboarding and generate your first roadmap. In a hurry? Open <http://localhost:5173/login> and click **Explore the demo account**. It creates a shared demo user with sample content on first use and signs you straight into the dashboard.
+Register an account, complete onboarding and generate your first roadmap. In a hurry? Open <http://localhost:5173/login> and click **Explore the demo account**. It creates a shared demo user with sample content on first use and signs you straight into the dashboard. Click **Open the superadmin demo** to explore the administration workspace with full permissions.
+
+The superadmin demo is a high-privilege shared account, so it is enabled outside production and disabled in production by default. Set `ENABLE_SUPERADMIN_DEMO=true` only on a private or throwaway demo deployment if you need it there; leave it unset or `false` on any public site.
 
 ### 4. Running without a Gemini key
 
@@ -180,6 +184,7 @@ All variables live in `server/.env` (server-side only).
 | `GEMINI_MODEL` | No | `gemini-2.5-flash` | Gemini model name |
 | `CLIENT_URL` | No | `http://localhost:5173` | Allowed CORS origin (comma-separated values supported) |
 | `AI_RATE_LIMIT` | No | `30` | AI requests per user per 15 minutes |
+| `ENABLE_SUPERADMIN_DEMO` | No | `true` outside production, `false` in production | Enables the one-click superadmin demo login. Only use on a private demo deployment. |
 
 The frontend uses `/api` by default through the Vite proxy. For a separately hosted frontend, set `VITE_API_URL` to the API base URL at build time.
 
@@ -194,8 +199,15 @@ All routes are prefixed with `/api`. Protected routes require `Authorization: Be
 | `GET` | `/health` | Public | API, database and AI configuration status |
 | `POST` | `/auth/register` | Public | Create an account and receive a JWT |
 | `POST` | `/auth/login` | Public | Log in and receive a JWT |
-| `POST` | `/auth/demo` | Public | Create or reuse the demo account and receive a JWT |
-| `GET` | `/auth/me` | Yes | Current user |
+| `POST` | `/auth/demo` | Public | Create or reuse the learner demo account and receive a JWT |
+| `POST` | `/auth/demo/superadmin` | Public + config | Create or reuse the superadmin demo account (disabled in production by default) |
+| `GET` | `/auth/me` | Yes | Current user, role and effective permissions |
+| `GET` | `/admin/overview` | `admin:access` | Platform metrics, role counts, content totals and access matrix |
+| `GET` | `/admin/users` | `users:read` | Search/filter/paginate users with learning stats |
+| `PATCH` | `/admin/users/:userId/role` | `users:role` | Change a user's role (superadmin only) |
+| `PATCH` | `/admin/users/:userId/status` | `users:status` | Suspend or reactivate an account (superadmin only) |
+| `DELETE` | `/admin/users/:userId` | `users:delete` | Delete an account and its learning data (superadmin only) |
+| `GET` | `/admin/audit-logs` | `audit:read` | Paginated administrator audit history |
 | `GET` | `/users/me` | Yes | Profile |
 | `PATCH` | `/users/me` | Yes | Update profile and onboarding preferences |
 | `PATCH` | `/users/me/password` | Yes | Change password with current-password check |
@@ -219,6 +231,32 @@ All routes are prefixed with `/api`. Protected routes require `Authorization: Be
 | `POST` | `/agent/runs/:runId/dismiss` | Yes | Reject a pending agent action |
 
 AI endpoints are rate-limited per authenticated user. Errors use stable codes such as `AI_NOT_CONFIGURED`, `AI_AUTH_FAILED`, `AI_BUSY`, `AI_INVALID_RESPONSE` and `AI_RATE_LIMITED`, which the frontend turns into helpful messages.
+
+---
+
+## Roles and permissions
+
+The server is the source of truth. Every protected route reloads the user document, checks that the account is active and verifies the required permission. The client receives an effective permission list only to hide controls it should not show.
+
+| Permission | Learner | Administrator | Superadmin |
+| --- | :---: | :---: | :---: |
+| Own learning workspace | Yes | Yes | Yes |
+| `admin:access` — open the administration workspace | — | Yes | Yes |
+| `users:read` — view users and learning summaries | — | Yes | Yes |
+| `audit:read` — read the administrator audit log | — | Yes | Yes |
+| `users:role` — promote or demote roles | — | — | Yes |
+| `users:status` — suspend or reactivate accounts | — | — | Yes |
+| `users:delete` — delete accounts and their data | — | — | Yes |
+
+Enforced guardrails:
+
+- A suspended account cannot log in, and its existing JWTs stop working on the next request.
+- Nobody can change their own role, suspend their own account or delete their own account through the admin API.
+- Built-in learner and superadmin demo accounts are protected from role, status and deletion changes.
+- At least one active superadmin must remain; demoting or suspending the last one is rejected.
+- Role and status changes take effect immediately because permissions are read from the current user document, not from the JWT payload.
+- Every role change, suspension, reactivation and deletion is written to an append-only audit log with the actor, target, timestamp, IP and user agent.
+- Deleting a user also removes their roadmaps, progress, chats, project recommendations and agent runs.
 
 ---
 
@@ -250,6 +288,9 @@ The tests use `mongodb-memory-server`, so they do not touch your development dat
 
 - Registration, login, duplicate emails, validation, profile isolation and password changes.
 - Demo login creation, seeded roadmap/progress data and reuse of the same demo account.
+- Superadmin demo login, role/permission matrix, read-only administrator access and configuration kill switch.
+- Admin guardrails: self-management blocks, demo-account protection, last-superadmin protection and suspended-session invalidation.
+- User directory search/filter/pagination, cascade deletion of learning data and audit-log entries.
 - Roadmap statistics and topic completion, including reopening topics and cross-user access checks.
 - Practice solution hiding, one-time scoring and progress integration.
 - Agent confirmation, dismissal, ownership checks and roadmap replacement.
@@ -296,4 +337,6 @@ When `client/dist` exists, Express serves the built React app and its client-sid
 - Practice challenges are curated static learning content. Scores and completions are stored in MongoDB, while solutions are revealed only after a user marks a challenge as solved.
 - Old roadmaps are archived with `isActive: false` instead of being deleted.
 - One user can never read or modify another user's roadmap, chats, progress or agent runs.
+- Administration permissions are checked on the server for every request; hiding a button in the UI is never treated as security.
 - API keys stay on the server. Nothing sensitive is exposed through Vite environment variables.
+- The superadmin demo is a shared, full-permission account. It is intended for private demos only and is disabled in production by default.

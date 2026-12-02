@@ -74,6 +74,7 @@ export function createApp() {
       service: 'LifePilot AI API',
       database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
       aiConfigured: isAiConfigured(),
+      superadminDemoEnabled: env.superadminDemoEnabled,
       model: env.geminiModel,
       time: new Date().toISOString(),
     });

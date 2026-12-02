@@ -15,6 +15,15 @@ export default function ProtectedRoute() {
   return <Outlet />;
 }
 
+export function RequirePermission({ permission, children }) {
+  const { user, loading } = useAuth();
+
+  if (loading) return <FullPageLoader label="Checking permissions..." />;
+  if (!user?.permissions?.includes(permission)) return <Navigate to="/dashboard" replace />;
+
+  return children;
+}
+
 export function GuestRoute({ children }) {
   const { user, loading } = useAuth();
 

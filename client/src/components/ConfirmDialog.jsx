@@ -11,6 +11,7 @@ export default function ConfirmDialog({
   cancelLabel = 'Cancel',
   loading = false,
   tone = 'brand',
+  children,
 }) {
   return (
     <Modal
@@ -42,9 +43,11 @@ export default function ConfirmDialog({
         </div>
       }
     >
-      <p className="text-sm leading-relaxed text-ink-muted">
-        This action will update your learning data. You can change it later.
-      </p>
+      {children || (
+        <p className="text-sm leading-relaxed text-ink-muted">
+          This action will update your learning data. You can change it later.
+        </p>
+      )}
     </Modal>
   );
 }

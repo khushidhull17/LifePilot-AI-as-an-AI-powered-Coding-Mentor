@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import authRoutes from './authRoutes.js';
+import adminRoutes from './adminRoutes.js';
 import userRoutes from './userRoutes.js';
 import roadmapRoutes from './roadmapRoutes.js';
 import mentorRoutes from './mentorRoutes.js';
@@ -12,6 +13,7 @@ import agentRoutes from './agentRoutes.js';
 const router = Router();
 
 router.use('/auth', authRoutes);
+router.use('/admin', adminRoutes);
 router.use('/users', userRoutes);
 router.use('/roadmap', roadmapRoutes);
 router.use('/mentor', mentorRoutes);

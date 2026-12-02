@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { hasPermission } from '../config/permissions.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -30,6 +31,29 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'This account no longer exists.', 'AUTH_REQUIRED');
   }
 
+  // Suspending an account invalidates its existing JWTs immediately because
+  // the user document is loaded fresh on every request.
+  if (user.status === 'suspended') {
+    throw new ApiError(
+      403,
+      'This account has been suspended. Please contact an administrator.',
+      'ACCOUNT_SUSPENDED'
+    );
+  }
+
   req.user = user;
   next();
 });
+
+/**
+ * Route guard for administration endpoints. Permissions are checked against
+ * the freshly loaded user document, not values supplied by the browser.
+ */
+export const requirePermission = (permission) => (req, res, next) => {
+  if (!hasPermission(req.user, permission)) {
+    next(new ApiError(403, 'You do not have permission to perform this action.', 'PERMISSION_DENIED'));
+    return;
+  }
+
+  next();
+};

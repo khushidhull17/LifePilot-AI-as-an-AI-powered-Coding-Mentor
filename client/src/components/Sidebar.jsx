@@ -1,13 +1,21 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { LogOut, Sparkles } from 'lucide-react';
 import Logo from './Logo.jsx';
-import { navigation, levelLabels } from '../lib/navigation.js';
+import { adminNavigation, navigation, levelLabels, roleLabels } from '../lib/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { cn, initials } from '../lib/utils.js';
 
 export default function Sidebar({ onNavigate }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+
+  const adminItems = adminNavigation.filter((item) =>
+    user?.permissions?.includes(item.permission)
+  );
+  const accountLabel =
+    user?.role && user.role !== 'user'
+      ? roleLabels[user.role]
+      : levelLabels[user?.skillLevel] || 'Learner';
 
   const handleLogout = () => {
     logout();
@@ -39,6 +47,27 @@ export default function Sidebar({ onNavigate }) {
           ))}
         </nav>
 
+        {adminItems.length ? (
+          <div className="mt-7">
+            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+              Administration
+            </p>
+            <nav className="space-y-1">
+              {adminItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={onNavigate}
+                  className={({ isActive }) => cn('nav-link', isActive && 'nav-link-active')}
+                >
+                  <item.icon className="h-[18px] w-[18px]" />
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+        ) : null}
+
         <div className="mt-7 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 via-violet-600 to-ocean-600 p-4 text-white shadow-lg shadow-brand-600/20">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/70">
             <Sparkles className="h-3.5 w-3.5" />
@@ -64,9 +93,7 @@ export default function Sidebar({ onNavigate }) {
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-ink">{user?.name}</p>
-            <p className="truncate text-[11px] text-ink-muted">
-              {levelLabels[user?.skillLevel] || 'Learner'}
-            </p>
+            <p className="truncate text-[11px] text-ink-muted">{accountLabel}</p>
           </div>
           <button
             type="button"

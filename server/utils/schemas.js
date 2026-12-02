@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ROLES } from '../config/permissions.js';
 
 export const objectIdSchema = z
   .string()
@@ -44,6 +45,31 @@ export const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1).max(72),
     newPassword: z.string().min(8).max(72),
+  })
+  .strict();
+
+export const adminUserIdSchema = z.object({ userId: objectIdSchema }).strict();
+
+export const adminChangeRoleSchema = z.object({ role: z.enum(ROLES) }).strict();
+
+export const adminChangeStatusSchema = z
+  .object({ status: z.enum(['active', 'suspended']) })
+  .strict();
+
+export const adminUsersQuerySchema = z
+  .object({
+    search: z.string().trim().max(100).optional().default(''),
+    role: z.enum(['all', ...ROLES]).optional().default('all'),
+    status: z.enum(['all', 'active', 'suspended']).optional().default('all'),
+    page: z.coerce.number().int().min(1).optional().default(1),
+    limit: z.coerce.number().int().min(1).max(50).optional().default(12),
+  })
+  .strict();
+
+export const adminAuditQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).optional().default(1),
+    limit: z.coerce.number().int().min(1).max(50).optional().default(15),
   })
   .strict();
 

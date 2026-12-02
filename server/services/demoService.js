@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { DEMO_EMAIL } from '../config/demo.js';
+import { DEMO_EMAIL, SUPERADMIN_DEMO_EMAIL } from '../config/demo.js';
 import { challenges } from '../data/challenges.js';
 import { Progress } from '../models/Progress.js';
 import { Roadmap } from '../models/Roadmap.js';
@@ -347,7 +347,7 @@ async function ensureDemoWorkspace(user) {
 }
 
 async function findOrCreateDemoUser() {
-  let user = await User.findOne({ isDemo: true });
+  let user = await User.findOne({ email: DEMO_EMAIL, isDemo: true });
 
   if (!user) {
     try {
@@ -366,13 +366,19 @@ async function findOrCreateDemoUser() {
       });
     } catch (error) {
       if (error?.code === 11000) {
-        throw new ApiError(
-          409,
-          'The demo account is unavailable right now. Please create a free account instead.',
-          'DEMO_UNAVAILABLE'
-        );
+        // Another server process may have created the account between our
+        // lookup and insert. Reuse it instead of failing the demo login.
+        user = await User.findOne({ email: DEMO_EMAIL, isDemo: true });
+        if (!user) {
+          throw new ApiError(
+            409,
+            'The demo account is unavailable right now. Please create a free account instead.',
+            'DEMO_UNAVAILABLE'
+          );
+        }
+      } else {
+        throw error;
       }
-      throw error;
     }
   }
 
@@ -380,9 +386,47 @@ async function findOrCreateDemoUser() {
   return user;
 }
 
-// If two visitors click the demo button at the same time, share one creation
-// promise so the database never receives duplicate demo roadmaps.
+async function findOrCreateSuperadminDemoUser() {
+  let user = await User.findOne({ email: SUPERADMIN_DEMO_EMAIL, isDemo: true });
+
+  if (!user) {
+    try {
+      user = await User.create({
+        name: 'Demo Superadmin',
+        email: SUPERADMIN_DEMO_EMAIL,
+        password: crypto.randomBytes(32).toString('base64url'),
+        role: 'superadmin',
+        status: 'active',
+        skillLevel: 'intermediate',
+        preferredLanguage: 'Full Stack Web Development',
+        dailyStudyTime: 60,
+        learningGoal: 'Review and manage the LifePilot demo workspace',
+        onboardingCompleted: true,
+        isDemo: true,
+      });
+    } catch (error) {
+      if (error?.code === 11000) {
+        user = await User.findOne({ email: SUPERADMIN_DEMO_EMAIL, isDemo: true });
+        if (!user) {
+          throw new ApiError(
+            409,
+            'The superadmin demo account is unavailable. Please try again later.',
+            'DEMO_UNAVAILABLE'
+          );
+        }
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  return user;
+}
+
+// If two visitors click a demo button at the same time, share one creation
+// promise so the database never receives duplicate demo accounts.
 let pendingDemoLogin = null;
+let pendingSuperadminDemoLogin = null;
 
 export function getOrCreateDemoUser() {
   if (!pendingDemoLogin) {
@@ -392,4 +436,14 @@ export function getOrCreateDemoUser() {
   }
 
   return pendingDemoLogin;
+}
+
+export function getOrCreateSuperadminDemoUser() {
+  if (!pendingSuperadminDemoLogin) {
+    pendingSuperadminDemoLogin = findOrCreateSuperadminDemoUser().finally(() => {
+      pendingSuperadminDemoLogin = null;
+    });
+  }
+
+  return pendingSuperadminDemoLogin;
 }

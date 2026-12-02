@@ -1,7 +1,10 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import AppLayout from './components/AppLayout.jsx';
-import ProtectedRoute, { GuestRoute } from './components/ProtectedRoute.jsx';
+import ProtectedRoute, {
+  GuestRoute,
+  RequirePermission,
+} from './components/ProtectedRoute.jsx';
 import { FullPageLoader } from './components/Spinner.jsx';
 
 // Each page is loaded on demand so the first visit only downloads the shell.
@@ -16,6 +19,7 @@ const Debugger = lazy(() => import('./pages/Debugger.jsx'));
 const Practice = lazy(() => import('./pages/Practice.jsx'));
 const Projects = lazy(() => import('./pages/Projects.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
+const Admin = lazy(() => import('./pages/Admin.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 
 export default function App() {
@@ -50,6 +54,14 @@ export default function App() {
             <Route path="/practice" element={<Practice />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/settings" element={<Settings />} />
+            <Route
+              path="/admin"
+              element={
+                <RequirePermission permission="admin:access">
+                  <Admin />
+                </RequirePermission>
+              }
+            />
           </Route>
         </Route>
 

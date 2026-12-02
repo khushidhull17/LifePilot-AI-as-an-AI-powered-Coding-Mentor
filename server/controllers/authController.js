@@ -1,6 +1,10 @@
-import { DEMO_EMAIL } from '../config/demo.js';
+import { RESERVED_DEMO_EMAILS } from '../config/demo.js';
+import { env } from '../config/env.js';
 import { User } from '../models/User.js';
-import { getOrCreateDemoUser } from '../services/demoService.js';
+import {
+  getOrCreateDemoUser,
+  getOrCreateSuperadminDemoUser,
+} from '../services/demoService.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { signToken } from '../middleware/auth.js';
@@ -8,12 +12,12 @@ import { signToken } from '../middleware/auth.js';
 export const register = asyncHandler(async (req, res) => {
   const { name, email, password } = req.body;
 
-  // The demo account owns this address. Reserving it stops a normal signup
-  // from accidentally (or deliberately) blocking the demo login.
-  if (email === DEMO_EMAIL) {
+  // Demo accounts own these addresses. Reserving them stops a normal signup
+  // from accidentally (or deliberately) blocking a demo login.
+  if (RESERVED_DEMO_EMAILS.has(email)) {
     throw new ApiError(
       409,
-      'This email is reserved for the demo account. Please use another email.',
+      'This email is reserved for a demo account. Please use another email.',
       'EMAIL_RESERVED'
     );
   }
@@ -39,6 +43,14 @@ export const login = asyncHandler(async (req, res) => {
     throw new ApiError(401, 'Email or password is incorrect.', 'INVALID_CREDENTIALS');
   }
 
+  if (user.status === 'suspended') {
+    throw new ApiError(
+      403,
+      'This account has been suspended. Please contact an administrator.',
+      'ACCOUNT_SUSPENDED'
+    );
+  }
+
   const token = signToken(user._id);
   user.password = undefined;
 
@@ -51,6 +63,25 @@ export const login = asyncHandler(async (req, res) => {
  */
 export const demoLogin = asyncHandler(async (req, res) => {
   const user = await getOrCreateDemoUser();
+  const token = signToken(user._id);
+
+  res.json({ token, user, isDemo: true });
+});
+
+/**
+ * Superadmin demo login. This is a high-privilege convenience for private
+ * demos, so the server refuses it in production unless explicitly enabled.
+ */
+export const superadminDemoLogin = asyncHandler(async (req, res) => {
+  if (!env.superadminDemoEnabled) {
+    throw new ApiError(
+      403,
+      'The superadmin demo is disabled in this environment.',
+      'DEMO_DISABLED'
+    );
+  }
+
+  const user = await getOrCreateSuperadminDemoUser();
   const token = signToken(user._id);
 
   res.json({ token, user, isDemo: true });

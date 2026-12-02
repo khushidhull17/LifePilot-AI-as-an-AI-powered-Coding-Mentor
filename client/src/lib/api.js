@@ -21,7 +21,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && getToken()) {
+    const code = error.response?.data?.code;
+    if ((error.response?.status === 401 || code === 'ACCOUNT_SUSPENDED') && getToken()) {
       window.dispatchEvent(new CustomEvent('lifepilot:unauthorized'));
     }
     return Promise.reject(error);

@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Loader2, Lock, Mail, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck, Sparkles } from 'lucide-react';
 import AuthShell from '../components/AuthShell.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { errorMessage } from '../lib/api.js';
+import { api, errorMessage } from '../lib/api.js';
 
 export default function Login() {
-  const { login, loginDemo } = useAuth();
+  const { login, loginDemo, loginSuperadminDemo } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -16,6 +16,25 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [superadminDemoLoading, setSuperadminDemoLoading] = useState(false);
+  const [superadminDemoEnabled, setSuperadminDemoEnabled] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+
+    api
+      .get('/health')
+      .then(({ data }) => {
+        if (alive) setSuperadminDemoEnabled(Boolean(data.superadminDemoEnabled));
+      })
+      .catch(() => {
+        // The learner demo remains available even if health cannot be read.
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -43,6 +62,19 @@ export default function Login() {
       setError(errorMessage(err));
     } finally {
       setDemoLoading(false);
+    }
+  };
+
+  const handleSuperadminDemo = async () => {
+    setError('');
+    setSuperadminDemoLoading(true);
+    try {
+      await loginSuperadminDemo();
+      navigate('/admin', { replace: true });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSuperadminDemoLoading(false);
     }
   };
 
@@ -110,7 +142,11 @@ export default function Login() {
           </div>
         </div>
 
-        <button type="submit" disabled={loading || demoLoading} className="btn-primary w-full py-3">
+        <button
+          type="submit"
+          disabled={loading || demoLoading || superadminDemoLoading}
+          className="btn-primary w-full py-3"
+        >
           {loading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -131,27 +167,57 @@ export default function Login() {
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDemoLogin}
-          disabled={loading || demoLoading}
-          className="btn-secondary w-full py-3"
-        >
-          {demoLoading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Preparing demo...
-            </>
-          ) : (
-            <>
-              <Sparkles className="h-4 w-4 text-brand-600" />
-              Explore the demo account
-            </>
-          )}
-        </button>
-        <p className="text-center text-xs leading-relaxed text-slate-500">
-          Opens a sample account with a roadmap, progress and practice history. No signup needed.
-        </p>
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+          <p className="px-1 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            Or explore a demo
+          </p>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              disabled={loading || demoLoading || superadminDemoLoading}
+              className="btn-secondary w-full bg-white py-3"
+            >
+              {demoLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Preparing demo...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4 text-brand-600" />
+                  Explore the demo account
+                </>
+              )}
+            </button>
+
+            {superadminDemoEnabled ? (
+              <button
+                type="button"
+                onClick={handleSuperadminDemo}
+                disabled={loading || demoLoading || superadminDemoLoading}
+                className="btn-secondary w-full bg-white py-3"
+              >
+                {superadminDemoLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Preparing admin demo...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4 text-slate-600" />
+                    Open the superadmin demo
+                  </>
+                )}
+              </button>
+            ) : null}
+          </div>
+
+          <p className="px-1 pt-2 text-center text-[11px] leading-relaxed text-slate-500">
+            Shared sample accounts backed by real MongoDB data. No signup needed.
+          </p>
+        </div>
       </form>
     </AuthShell>
   );

@@ -1,0 +1,63 @@
+/**
+ * Central role and permission definitions.
+ *
+ * The server is always the source of truth: routes require a permission, and
+ * the matching user document is loaded on every request. The client only uses
+ * the permission list to hide controls the user cannot use.
+ */
+export const ROLES = ['user', 'admin', 'superadmin'];
+
+export const PERMISSIONS = Object.freeze({
+  ADMIN_ACCESS: 'admin:access',
+  USERS_READ: 'users:read',
+  USERS_ROLE: 'users:role',
+  USERS_STATUS: 'users:status',
+  USERS_DELETE: 'users:delete',
+  AUDIT_READ: 'audit:read',
+});
+
+export const ROLE_LABELS = {
+  user: 'Learner',
+  admin: 'Administrator',
+  superadmin: 'Superadmin',
+};
+
+export const ROLE_DESCRIPTIONS = {
+  user: 'Full access to their own learning workspace. No administration access.',
+  admin: 'Read-only oversight of users, learner summaries and the audit log.',
+  superadmin: 'Full control over roles, account status, deletion and audit history.',
+};
+
+export const PERMISSION_LABELS = {
+  [PERMISSIONS.ADMIN_ACCESS]: 'Open the administration workspace',
+  [PERMISSIONS.USERS_READ]: 'View the user directory and learner progress',
+  [PERMISSIONS.USERS_ROLE]: 'Promote or demote user roles',
+  [PERMISSIONS.USERS_STATUS]: 'Suspend or reactivate accounts',
+  [PERMISSIONS.USERS_DELETE]: 'Permanently delete accounts and their data',
+  [PERMISSIONS.AUDIT_READ]: 'Read the administrator audit log',
+};
+
+export const ROLE_PERMISSIONS = {
+  user: [],
+  admin: [PERMISSIONS.ADMIN_ACCESS, PERMISSIONS.USERS_READ, PERMISSIONS.AUDIT_READ],
+  superadmin: Object.values(PERMISSIONS),
+};
+
+export const permissionsForRole = (role) => ROLE_PERMISSIONS[role] || [];
+
+export function hasPermission(user, permission) {
+  if (!user || (user.status || 'active') !== 'active') return false;
+  return permissionsForRole(user.role).includes(permission);
+}
+
+export function getAccessModel() {
+  return {
+    roles: ROLES.map((role) => ({
+      role,
+      label: ROLE_LABELS[role],
+      description: ROLE_DESCRIPTIONS[role],
+      permissions: ROLE_PERMISSIONS[role],
+    })),
+    permissions: Object.entries(PERMISSION_LABELS).map(([key, label]) => ({ key, label })),
+  };
+}

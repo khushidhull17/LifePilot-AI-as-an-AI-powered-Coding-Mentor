@@ -1,0 +1,33 @@
+import mongoose from 'mongoose';
+
+const auditLogSchema = new mongoose.Schema(
+  {
+    actorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
+    actorEmail: { type: String, required: true, maxlength: 160 },
+    action: {
+      type: String,
+      required: true,
+      enum: ['user.role_changed', 'user.suspended', 'user.activated', 'user.deleted'],
+    },
+    targetId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
+    targetEmail: { type: String, default: '', maxlength: 160 },
+    details: { type: mongoose.Schema.Types.Mixed, default: {} },
+    ip: { type: String, default: '', maxlength: 100 },
+    userAgent: { type: String, default: '', maxlength: 300 },
+  },
+  { timestamps: true }
+);
+
+auditLogSchema.index({ createdAt: -1 });
+
+export const AuditLog = mongoose.model('AuditLog', auditLogSchema);

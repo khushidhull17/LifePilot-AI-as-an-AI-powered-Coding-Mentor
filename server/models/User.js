@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { ROLES, permissionsForRole } from '../config/permissions.js';
 
 export const SKILL_LEVELS = ['absolute-beginner', 'beginner', 'intermediate'];
 export const LANGUAGES = [
@@ -66,9 +67,23 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    role: {
+      type: String,
+      enum: ROLES,
+      default: 'user',
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: ['active', 'suspended'],
+      default: 'active',
+      index: true,
+    },
   },
   { timestamps: true }
 );
+
+userSchema.index({ role: 1, status: 1 });
 
 userSchema.pre('save', async function hashPassword() {
   if (!this.isModified('password')) return;
@@ -83,6 +98,9 @@ userSchema.methods.toJSON = function toSafeUser() {
   const user = this.toObject();
   delete user.password;
   delete user.__v;
+  // Send the effective permission list so the client can hide controls. The
+  // server still checks every protected route against the user document.
+  user.permissions = permissionsForRole(user.role);
   return user;
 };
 
