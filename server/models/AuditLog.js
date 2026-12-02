@@ -12,7 +12,19 @@ const auditLogSchema = new mongoose.Schema(
     action: {
       type: String,
       required: true,
-      enum: ['user.role_changed', 'user.suspended', 'user.activated', 'user.deleted'],
+      enum: [
+        'user.role_changed',
+        'user.suspended',
+        'user.activated',
+        'user.deleted',
+        'roadmap.archived',
+        'roadmap.activated',
+        'roadmap.deleted',
+        'progress.reset',
+        'chat.deleted',
+        'project.deleted',
+        'agent_run.deleted',
+      ],
     },
     targetId: {
       type: mongoose.Schema.Types.ObjectId,

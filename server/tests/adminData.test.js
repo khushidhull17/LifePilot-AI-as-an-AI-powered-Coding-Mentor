@@ -1,0 +1,454 @@
+import test, { before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import request from 'supertest';
+import { AgentRun } from '../models/AgentRun.js';
+import { Chat } from '../models/Chat.js';
+import { Progress } from '../models/Progress.js';
+import { ProjectRecommendation } from '../models/ProjectRecommendation.js';
+import { Roadmap } from '../models/Roadmap.js';
+import { User } from '../models/User.js';
+import {
+  authHeader,
+  createRoadmapFixture,
+  registerUser,
+  resetDatabase,
+  startTestApp,
+  stopTestApp,
+} from './support.js';
+
+let app;
+let mongo;
+
+before(async () => {
+  const started = await startTestApp();
+  app = started.app;
+  mongo = started.mongo;
+});
+
+after(async () => {
+  await stopTestApp(mongo);
+});
+
+beforeEach(async () => {
+  await resetDatabase();
+});
+
+async function loginSuperadmin() {
+  const response = await request(app).post('/api/auth/demo/superadmin');
+  assert.equal(response.status, 200);
+  return response;
+}
+
+async function promoteToAdmin(superadminToken, userId) {
+  const response = await request(app)
+    .patch(`/api/admin/users/${userId}/role`)
+    .set(authHeader(superadminToken))
+    .send({ role: 'admin' });
+  assert.equal(response.status, 200);
+}
+
+async function createOwnerContent(email = 'owner@example.com') {
+  const owner = await registerUser(app, { email });
+  const roadmap = await createRoadmapFixture(owner.user._id);
+  const topic = roadmap.phases[0].topics[0];
+
+  const progress = await Progress.create({
+    userId: owner.user._id,
+    completedTopics: [
+      {
+        roadmapId: roadmap._id,
+        topicId: topic._id,
+        title: topic.title,
+        phaseTitle: roadmap.phases[0].title,
+        estimatedMinutes: topic.estimatedMinutes,
+      },
+    ],
+    completedChallenges: [
+      {
+        challengeId: 'html-profile-card',
+        title: 'Build a profile card',
+        difficulty: 'beginner',
+        score: 20,
+      },
+    ],
+    totalScore: 20,
+    learningStreak: 2,
+    longestStreak: 3,
+    lastActiveDate: new Date(),
+  });
+
+  const chat = await Chat.create({
+    userId: owner.user._id,
+    title: 'Understanding Flexbox',
+    messages: [
+      { role: 'user', content: 'How does flex-wrap work?' },
+      { role: 'assistant', content: 'It lets items move onto another line.' },
+    ],
+    lastMessageAt: new Date(),
+  });
+
+  const projects = await ProjectRecommendation.create({
+    userId: owner.user._id,
+    context: {
+      language: 'React.js',
+      skillLevel: 'beginner',
+      completedTopics: ['HTML semantics'],
+    },
+    projects: [
+      {
+        title: 'Habit Tracker',
+        description: 'A small full-stack habit tracker with streaks and reminders.',
+        difficulty: 'beginner',
+        estimatedTime: '2 weekends',
+        skills: ['React', 'Express', 'MongoDB'],
+        features: ['Authentication', 'Daily check-ins'],
+        steps: ['Model habits', 'Build the dashboard', 'Deploy'],
+      },
+    ],
+  });
+
+  const agentRun = await AgentRun.create({
+    userId: owner.user._id,
+    input: 'What should I learn next?',
+    output: 'Focus on JavaScript functions next.',
+    steps: 2,
+    toolTrace: ['getUserProgress', 'suggestNextTask'],
+    pendingActions: [
+      {
+        name: 'updateTopicStatus',
+        args: { topicId: topic._id.toString(), completed: true },
+        summary: 'Mark HTML semantics complete',
+        status: 'pending',
+      },
+    ],
+    status: 'awaiting_confirmation',
+  });
+
+  return { owner, roadmap, progress, chat, projects, agentRun };
+}
+
+test('administrators can inspect every data model while regular users cannot', async () => {
+  const superadmin = await loginSuperadmin();
+  const content = await createOwnerContent();
+  const adminUser = await registerUser(app, { email: 'viewer@example.com' });
+  await promoteToAdmin(superadmin.body.token, adminUser.user._id);
+
+  const listChecks = [
+    ['roadmaps', content.roadmap._id, 'Full Stack Foundations'],
+    ['progress', content.progress._id, null],
+    ['chats', content.chat._id, 'Understanding Flexbox'],
+    ['projects', content.projects._id, 'Habit Tracker'],
+    ['agent-runs', content.agentRun._id, 'What should I learn next?'],
+  ];
+
+  for (const [endpoint, id, title] of listChecks) {
+    const list = await request(app)
+      .get(`/api/admin/data/${endpoint}`)
+      .set(authHeader(adminUser.token));
+    assert.equal(list.status, 200, `${endpoint} list should be readable`);
+    assert.equal(list.body.items.length, 1);
+    assert.equal(list.body.items[0].user.email, 'owner@example.com');
+    assert.equal(list.body.pagination.total, 1);
+
+    const detail = await request(app)
+      .get(`/api/admin/data/${endpoint}/${id}`)
+      .set(authHeader(adminUser.token));
+    assert.equal(detail.status, 200, `${endpoint} detail should be readable`);
+    assert.equal(detail.body.user.email, 'owner@example.com');
+    if (title) {
+      const recordTitle =
+        detail.body.record.title ||
+        detail.body.record.input ||
+        detail.body.record.projects?.[0]?.title;
+      assert.equal(recordTitle, title);
+    }
+  }
+
+  const adminDelete = await request(app)
+    .delete(`/api/admin/data/roadmaps/${content.roadmap._id}`)
+    .set(authHeader(adminUser.token));
+  assert.equal(adminDelete.status, 403);
+  assert.equal(adminDelete.body.code, 'PERMISSION_DENIED');
+
+  const regularChecks = await Promise.all(
+    listChecks.map(([endpoint]) =>
+      request(app).get(`/api/admin/data/${endpoint}`).set(authHeader(content.owner.token))
+    )
+  );
+  for (const response of regularChecks) {
+    assert.equal(response.status, 403);
+  }
+});
+
+test('roadmap archive, activation and deletion keep learner data consistent', async () => {
+  const superadmin = await loginSuperadmin();
+  const owner = await registerUser(app, { email: 'roadmaps@example.com' });
+  const first = await createRoadmapFixture(owner.user._id);
+  const second = await createRoadmapFixture(owner.user._id);
+
+  const archive = await request(app)
+    .patch(`/api/admin/data/roadmaps/${second._id}/active`)
+    .set(authHeader(superadmin.body.token))
+    .send({ isActive: false });
+  assert.equal(archive.status, 200);
+  assert.equal(archive.body.record.isActive, false);
+
+  const activate = await request(app)
+    .patch(`/api/admin/data/roadmaps/${second._id}/active`)
+    .set(authHeader(superadmin.body.token))
+    .send({ isActive: true });
+  assert.equal(activate.status, 200);
+  assert.equal(activate.body.record.isActive, true);
+  assert.equal((await Roadmap.findById(first._id)).isActive, false);
+
+  const topic = second.phases[0].topics[0];
+  await Progress.create({
+    userId: owner.user._id,
+    completedTopics: [
+      {
+        roadmapId: second._id,
+        topicId: topic._id,
+        title: topic.title,
+        phaseTitle: second.phases[0].title,
+      },
+    ],
+  });
+
+  const remove = await request(app)
+    .delete(`/api/admin/data/roadmaps/${second._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(remove.status, 200);
+
+  assert.equal(await Roadmap.findById(second._id), null);
+  const progress = await Progress.findOne({ userId: owner.user._id });
+  assert.equal(progress.completedTopics.length, 0);
+
+  const missing = await request(app)
+    .delete(`/api/admin/data/roadmaps/${second._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(missing.status, 404);
+
+  const audit = await request(app)
+    .get('/api/admin/audit-logs')
+    .set(authHeader(superadmin.body.token));
+  const actions = audit.body.logs.map((log) => log.action);
+  assert.ok(actions.includes('roadmap.archived'));
+  assert.ok(actions.includes('roadmap.activated'));
+  assert.ok(actions.includes('roadmap.deleted'));
+});
+
+test('resetting progress clears completions and roadmap topic flags', async () => {
+  const superadmin = await loginSuperadmin();
+  const owner = await registerUser(app, { email: 'reset@example.com' });
+  const roadmap = await createRoadmapFixture(owner.user._id);
+  const topic = roadmap.phases[0].topics[0];
+  topic.completed = true;
+  topic.completedAt = new Date();
+  await roadmap.save();
+
+  const progress = await Progress.create({
+    userId: owner.user._id,
+    completedTopics: [
+      {
+        roadmapId: roadmap._id,
+        topicId: topic._id,
+        title: topic.title,
+        phaseTitle: roadmap.phases[0].title,
+      },
+    ],
+    completedChallenges: [
+      {
+        challengeId: 'css-flexbox',
+        title: 'Flexbox practice',
+        difficulty: 'beginner',
+        score: 30,
+      },
+    ],
+    totalScore: 30,
+    learningStreak: 4,
+  });
+
+  const detail = await request(app)
+    .get(`/api/admin/data/progress/${progress._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.related.roadmaps.length, 1);
+
+  const reset = await request(app)
+    .delete(`/api/admin/data/progress/${progress._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(reset.status, 200);
+  assert.equal(reset.body.completedTopics, 1);
+
+  assert.equal(await Progress.findById(progress._id), null);
+  const refreshedRoadmap = await Roadmap.findById(roadmap._id);
+  assert.equal(refreshedRoadmap.phases[0].topics[0].completed, false);
+  assert.equal(refreshedRoadmap.phases[0].topics[0].completedAt, null);
+
+  const audit = await request(app)
+    .get('/api/admin/audit-logs')
+    .set(authHeader(superadmin.body.token));
+  const resetLog = audit.body.logs.find((log) => log.action === 'progress.reset');
+  assert.ok(resetLog);
+  assert.equal(resetLog.details.completedTopics, 1);
+});
+
+test('chat, project and agent-run management deletes records and writes audit entries', async () => {
+  const superadmin = await loginSuperadmin();
+  const content = await createOwnerContent('content@example.com');
+
+  const chatDetail = await request(app)
+    .get(`/api/admin/data/chats/${content.chat._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(chatDetail.status, 200);
+  assert.equal(chatDetail.body.related.messageCount, 2);
+
+  const projectDetail = await request(app)
+    .get(`/api/admin/data/projects/${content.projects._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(projectDetail.status, 200);
+  assert.equal(projectDetail.body.record.projects[0].title, 'Habit Tracker');
+
+  const runDetail = await request(app)
+    .get(`/api/admin/data/agent-runs/${content.agentRun._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(runDetail.status, 200);
+  assert.equal(runDetail.body.related.pending, 1);
+
+  for (const [endpoint, id] of [
+    ['chats', content.chat._id],
+    ['projects', content.projects._id],
+    ['agent-runs', content.agentRun._id],
+  ]) {
+    const removed = await request(app)
+      .delete(`/api/admin/data/${endpoint}/${id}`)
+      .set(authHeader(superadmin.body.token));
+    assert.equal(removed.status, 200, `${endpoint} should delete`);
+  }
+
+  assert.equal(await Chat.countDocuments(), 0);
+  assert.equal(await ProjectRecommendation.countDocuments(), 0);
+  assert.equal(await AgentRun.countDocuments(), 0);
+
+  const audit = await request(app)
+    .get('/api/admin/audit-logs')
+    .set(authHeader(superadmin.body.token));
+  const actions = audit.body.logs.map((log) => log.action);
+  assert.ok(actions.includes('chat.deleted'));
+  assert.ok(actions.includes('project.deleted'));
+  assert.ok(actions.includes('agent_run.deleted'));
+});
+
+test('built-in demo content can be inspected but never changed', async () => {
+  const superadmin = await loginSuperadmin();
+  const demoLogin = await request(app).post('/api/auth/demo');
+  assert.equal(demoLogin.status, 200);
+
+  const demoRoadmap = await Roadmap.findOne({ userId: demoLogin.body.user._id });
+  const demoProgress = await Progress.findOne({ userId: demoLogin.body.user._id });
+  assert.ok(demoRoadmap);
+  assert.ok(demoProgress);
+
+  const list = await request(app)
+    .get('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token));
+  assert.equal(list.status, 200);
+  assert.equal(list.body.items[0].user.isDemo, true);
+
+  const archive = await request(app)
+    .patch(`/api/admin/data/roadmaps/${demoRoadmap._id}/active`)
+    .set(authHeader(superadmin.body.token))
+    .send({ isActive: false });
+  assert.equal(archive.status, 409);
+  assert.equal(archive.body.code, 'DEMO_CONTENT_PROTECTED');
+
+  const remove = await request(app)
+    .delete(`/api/admin/data/roadmaps/${demoRoadmap._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(remove.status, 409);
+  assert.equal(remove.body.code, 'DEMO_CONTENT_PROTECTED');
+
+  const reset = await request(app)
+    .delete(`/api/admin/data/progress/${demoProgress._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(reset.status, 409);
+  assert.equal(reset.body.code, 'DEMO_CONTENT_PROTECTED');
+
+  assert.ok(await Roadmap.findById(demoRoadmap._id));
+  assert.ok(await Progress.findById(demoProgress._id));
+});
+
+test('content search, filters and validation are enforced', async () => {
+  const superadmin = await loginSuperadmin();
+  const alice = await registerUser(app, { name: 'Alice Learner', email: 'alice@example.com' });
+  const bob = await registerUser(app, { name: 'Bob Learner', email: 'bob@example.com' });
+
+  await createRoadmapFixture(alice.user._id);
+  const bobRoadmap = await createRoadmapFixture(bob.user._id);
+  bobRoadmap.title = 'Python for Beginners';
+  await bobRoadmap.save();
+
+  const byOwner = await request(app)
+    .get('/api/admin/data/roadmaps')
+    .query({ search: 'alice@example.com' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(byOwner.status, 200);
+  assert.equal(byOwner.body.items.length, 1);
+  assert.equal(byOwner.body.items[0].userId, alice.user._id);
+
+  const archivedFilter = await request(app)
+    .get('/api/admin/data/roadmaps')
+    .query({ active: 'active' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(archivedFilter.status, 200);
+  assert.equal(archivedFilter.body.items.length, 2);
+
+  await AgentRun.create({
+    userId: alice.user._id,
+    input: 'Completed run',
+    output: 'Done',
+    status: 'completed',
+  });
+  await AgentRun.create({
+    userId: bob.user._id,
+    input: 'Needs approval',
+    output: 'Waiting',
+    status: 'awaiting_confirmation',
+  });
+
+  const awaiting = await request(app)
+    .get('/api/admin/data/agent-runs')
+    .query({ status: 'awaiting_confirmation' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(awaiting.status, 200);
+  assert.equal(awaiting.body.items.length, 1);
+  assert.equal(awaiting.body.items[0].input, 'Needs approval');
+
+  const badFilter = await request(app)
+    .get('/api/admin/data/roadmaps')
+    .query({ active: 'everything' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(badFilter.status, 422);
+
+  const badId = await request(app)
+    .get('/api/admin/data/chats/not-an-id')
+    .set(authHeader(superadmin.body.token));
+  assert.equal(badId.status, 422);
+});
+
+test('deleting an account still removes all managed records', async () => {
+  const superadmin = await loginSuperadmin();
+  const content = await createOwnerContent('cascade@example.com');
+
+  const removed = await request(app)
+    .delete(`/api/admin/users/${content.owner.user._id}`)
+    .set(authHeader(superadmin.body.token));
+  assert.equal(removed.status, 200);
+
+  assert.equal(await User.findById(content.owner.user._id), null);
+  assert.equal(await Roadmap.countDocuments({ userId: content.owner.user._id }), 0);
+  assert.equal(await Progress.countDocuments({ userId: content.owner.user._id }), 0);
+  assert.equal(await Chat.countDocuments({ userId: content.owner.user._id }), 0);
+  assert.equal(await ProjectRecommendation.countDocuments({ userId: content.owner.user._id }), 0);
+  assert.equal(await AgentRun.countDocuments({ userId: content.owner.user._id }), 0);
+});

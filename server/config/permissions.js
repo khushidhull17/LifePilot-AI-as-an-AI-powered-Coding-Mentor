@@ -13,6 +13,8 @@ export const PERMISSIONS = Object.freeze({
   USERS_ROLE: 'users:role',
   USERS_STATUS: 'users:status',
   USERS_DELETE: 'users:delete',
+  DATA_READ: 'data:read',
+  DATA_MANAGE: 'data:manage',
   AUDIT_READ: 'audit:read',
 });
 
@@ -24,8 +26,10 @@ export const ROLE_LABELS = {
 
 export const ROLE_DESCRIPTIONS = {
   user: 'Full access to their own learning workspace. No administration access.',
-  admin: 'Read-only oversight of users, learner summaries and the audit log.',
-  superadmin: 'Full control over roles, account status, deletion and audit history.',
+  admin:
+    'Read-only oversight of users, learner content, summaries and the audit log.',
+  superadmin:
+    'Full control over users, learner content, account status, platform records and audit history.',
 };
 
 export const PERMISSION_LABELS = {
@@ -34,12 +38,21 @@ export const PERMISSION_LABELS = {
   [PERMISSIONS.USERS_ROLE]: 'Promote or demote user roles',
   [PERMISSIONS.USERS_STATUS]: 'Suspend or reactivate accounts',
   [PERMISSIONS.USERS_DELETE]: 'Permanently delete accounts and their data',
+  [PERMISSIONS.DATA_READ]:
+    'Inspect roadmaps, progress, mentor chats, project recommendations and agent runs',
+  [PERMISSIONS.DATA_MANAGE]:
+    'Archive roadmaps, reset progress and delete platform records',
   [PERMISSIONS.AUDIT_READ]: 'Read the administrator audit log',
 };
 
 export const ROLE_PERMISSIONS = {
   user: [],
-  admin: [PERMISSIONS.ADMIN_ACCESS, PERMISSIONS.USERS_READ, PERMISSIONS.AUDIT_READ],
+  admin: [
+    PERMISSIONS.ADMIN_ACCESS,
+    PERMISSIONS.USERS_READ,
+    PERMISSIONS.DATA_READ,
+    PERMISSIONS.AUDIT_READ,
+  ],
   superadmin: Object.values(PERMISSIONS),
 };
 

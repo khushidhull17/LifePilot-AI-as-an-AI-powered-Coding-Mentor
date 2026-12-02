@@ -29,6 +29,7 @@ import StatCard from '../components/StatCard.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Spinner from '../components/Spinner.jsx';
+import AdminDataManager from '../components/admin/AdminDataManager.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { api, errorMessage } from '../lib/api.js';
@@ -60,7 +61,45 @@ const auditActionLabels = {
   'user.suspended': 'Account suspended',
   'user.activated': 'Account reactivated',
   'user.deleted': 'Account deleted',
+  'roadmap.archived': 'Roadmap archived',
+  'roadmap.activated': 'Roadmap activated',
+  'roadmap.deleted': 'Roadmap deleted',
+  'progress.reset': 'Progress reset',
+  'chat.deleted': 'Chat deleted',
+  'project.deleted': 'Projects deleted',
+  'agent_run.deleted': 'Agent run deleted',
 };
+
+function auditDetailText(log) {
+  switch (log.action) {
+    case 'user.role_changed':
+      return `${log.details?.from || '—'} → ${log.details?.to || '—'}`;
+    case 'user.deleted':
+      return 'All learning data removed';
+    case 'user.suspended':
+      return 'Access revoked';
+    case 'user.activated':
+      return 'Access restored';
+    case 'roadmap.archived':
+      return log.details?.title || 'Roadmap archived';
+    case 'roadmap.activated':
+      return log.details?.title || 'Roadmap activated';
+    case 'roadmap.deleted':
+      return log.details?.title || 'Roadmap deleted';
+    case 'progress.reset':
+      return `${log.details?.completedTopics || 0} topics · ${
+        log.details?.completedChallenges || 0
+      } challenges removed`;
+    case 'chat.deleted':
+      return log.details?.title || 'Conversation deleted';
+    case 'project.deleted':
+      return log.details?.projects?.join(', ') || 'Project ideas deleted';
+    case 'agent_run.deleted':
+      return (log.details?.input || 'Agent run deleted').slice(0, 90);
+    default:
+      return '—';
+  }
+}
 
 function RoleBadge({ role }) {
   const meta = roleMeta[role] || roleMeta.user;
@@ -197,8 +236,11 @@ export default function Admin() {
   const canManageRoles = permissions.includes('users:role');
   const canManageStatus = permissions.includes('users:status');
   const canDelete = permissions.includes('users:delete');
+  const canReadData = permissions.includes('data:read');
+  const canManageData = permissions.includes('data:manage');
   const canReadAudit = permissions.includes('audit:read');
-  const canManageAnything = canManageRoles || canManageStatus || canDelete;
+  const canManageAnything =
+    canManageRoles || canManageStatus || canDelete || canManageData;
 
   const [activeTab, setActiveTab] = useState('overview');
   const [refreshing, setRefreshing] = useState(false);
@@ -370,6 +412,7 @@ export default function Admin() {
   const tabs = [
     { id: 'overview', label: 'Overview', icon: Activity },
     { id: 'users', label: 'Users', icon: Users },
+    ...(canReadData ? [{ id: 'data', label: 'Data manager', icon: Database }] : []),
     ...(canReadAudit ? [{ id: 'audit', label: 'Audit log', icon: FileClock }] : []),
     { id: 'access', label: 'Access rules', icon: ShieldCheck },
   ];
@@ -435,8 +478,8 @@ export default function Admin() {
         <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
           <Shield className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="leading-relaxed">
-            You have read-only administrator access. Role changes, suspensions and deletions are
-            reserved for superadmins.
+            You have read-only administrator access. Role changes, suspensions, content changes
+            and deletions are reserved for superadmins.
           </p>
         </div>
       ) : null}
@@ -552,14 +595,30 @@ export default function Admin() {
                 </div>
 
                 <div className="card p-6">
-                  <h2 className="font-display text-lg font-bold text-ink">Platform content</h2>
-                  <p className="mt-1 text-sm text-ink-muted">
-                    Stored in MongoDB across every learner account.
-                  </p>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-ink">Platform content</h2>
+                      <p className="mt-1 text-sm text-ink-muted">
+                        Stored in MongoDB across every learner account.
+                      </p>
+                    </div>
+                    {canReadData ? (
+                      <button
+                        type="button"
+                        onClick={() => switchTab('data')}
+                        className="btn-secondary btn-sm shrink-0"
+                      >
+                        <Database className="h-3.5 w-3.5" />
+                        Manage data
+                      </button>
+                    ) : null}
+                  </div>
 
                   <div className="mt-5 grid grid-cols-2 gap-3">
                     {[
-                      { label: 'Roadmaps', value: overview.content.activeRoadmaps, icon: BookOpenCheck },
+                      { label: 'Roadmaps', value: overview.content.roadmaps, icon: BookOpenCheck },
+                      { label: 'Active roadmaps', value: overview.content.activeRoadmaps, icon: Sparkles },
+                      { label: 'Progress records', value: overview.content.progressRecords, icon: Activity },
                       { label: 'Mentor chats', value: overview.content.chats, icon: MessageSquare },
                       { label: 'Projects', value: overview.content.projects, icon: FolderKanban },
                       { label: 'Agent runs', value: overview.content.agentRuns, icon: Bot },
@@ -909,13 +968,20 @@ export default function Admin() {
         </div>
       ) : null}
 
+      {activeTab === 'data' ? (
+        <AdminDataManager
+          canManage={canManageData}
+          onDataChanged={() => loadOverview(true)}
+        />
+      ) : null}
+
       {activeTab === 'audit' ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold text-ink">Administrator audit log</h2>
               <p className="mt-1 text-sm text-ink-muted">
-                A permanent, append-only record of privileged account actions.
+                A permanent, append-only record of privileged account and content actions.
               </p>
             </div>
             <button
@@ -982,13 +1048,7 @@ export default function Admin() {
                           {log.targetEmail || '—'}
                         </td>
                         <td className="px-5 py-3.5 text-xs text-ink-muted">
-                          {log.action === 'user.role_changed'
-                            ? `${log.details?.from || '—'} → ${log.details?.to || '—'}`
-                            : log.action === 'user.deleted'
-                              ? 'All learning data removed'
-                              : log.action === 'user.suspended'
-                                ? 'Access revoked'
-                                : 'Access restored'}
+                          {auditDetailText(log)}
                         </td>
                         <td className="px-5 py-3.5 font-mono text-[10px] text-slate-400">
                           {log.ip || '—'}
@@ -1032,7 +1092,7 @@ export default function Admin() {
             <EmptyState
               icon={FileClock}
               title="No privileged actions yet"
-              description="Role changes, account suspensions, reactivations and deletions will appear here with the acting superadmin."
+              description="Role changes, account suspensions, content changes and deletions will appear here with the acting superadmin."
             />
           )}
         </div>
@@ -1088,9 +1148,12 @@ export default function Admin() {
                   'You cannot change your own role, suspend yourself or delete your own account.',
                   'Built-in learner and superadmin demo accounts are read-only in the admin panel.',
                   'Suspending an account blocks login and invalidates existing JWTs immediately.',
-                  'Only superadmins can change roles, suspend accounts or delete users.',
+                  'Only superadmins can change roles, suspend accounts, manage content or delete users.',
                   'At least one active superadmin must remain at all times.',
-                  'Every role, status and deletion action is written to the append-only audit log.',
+                  'Every roadmap, progress record, mentor chat, project set and agent run can be inspected in the data manager.',
+                  'Deleting a roadmap removes its completed-topic entries; resetting progress clears roadmap checkmarks.',
+                  'Content owned by built-in demo accounts is inspectable but protected from changes.',
+                  'Every role, status, content and deletion action is written to the append-only audit log.',
                 ].map((rule) => (
                   <li key={rule} className="flex items-start gap-2.5 text-sm leading-relaxed text-ink-muted">
                     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
@@ -1111,7 +1174,7 @@ export default function Admin() {
                   'The JWT identifies the account.',
                   'protect loads the user and rejects suspended accounts.',
                   'requirePermission checks the route against the role matrix.',
-                  'The service layer repeats ownership and self-management checks.',
+                  'The service layer repeats ownership, demo-content and self-management checks.',
                   'The audit log records privileged mutations with actor, target and IP.',
                 ].map((step, index) => (
                   <li key={step} className="flex items-start gap-3">

@@ -1,0 +1,635 @@
+import { hasPermission, PERMISSIONS } from '../config/permissions.js';
+import { AgentRun } from '../models/AgentRun.js';
+import { AuditLog } from '../models/AuditLog.js';
+import { Chat } from '../models/Chat.js';
+import { Progress } from '../models/Progress.js';
+import { ProjectRecommendation } from '../models/ProjectRecommendation.js';
+import { Roadmap } from '../models/Roadmap.js';
+import { User } from '../models/User.js';
+import { ApiError } from '../utils/ApiError.js';
+
+const escapeRegex = (value = '') => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const USER_SEARCH_LIMIT = 1000;
+
+/**
+ * Content reads are protected by the route guard. Mutations check again here
+ * so a service can never be reused without an explicit data-management check.
+ */
+function assertManageAccess(actor) {
+  if (!hasPermission(actor, PERMISSIONS.DATA_MANAGE)) {
+    throw new ApiError(
+      403,
+      'You do not have permission to manage learner content.',
+      'PERMISSION_DENIED'
+    );
+  }
+}
+
+function safeUser(user) {
+  if (!user) return null;
+
+  return {
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role || 'user',
+    status: user.status || 'active',
+    isDemo: Boolean(user.isDemo),
+  };
+}
+
+function paginationMeta(total, page, limit) {
+  const pages = Math.max(1, Math.ceil(total / limit));
+  return {
+    page: Math.min(page, pages),
+    pages,
+    total,
+    limit,
+  };
+}
+
+async function pageRecords({ model, filter, sort, page, limit, projection, lean = true }) {
+  const total = await model.countDocuments(filter);
+  const pagination = paginationMeta(total, page, limit);
+
+  let query = model
+    .find(filter)
+    .sort(sort)
+    .skip((pagination.page - 1) * limit)
+    .limit(limit);
+
+  if (projection) query = query.select(projection);
+  if (lean) query = query.lean();
+
+  const docs = await query;
+  return { docs, pagination };
+}
+
+async function searchOwnerIds(search) {
+  if (!search) return [];
+
+  const regex = new RegExp(escapeRegex(search), 'i');
+  const users = await User.find({ $or: [{ name: regex }, { email: regex }] })
+    .select('_id')
+    .limit(USER_SEARCH_LIMIT)
+    .lean();
+
+  return users.map((user) => user._id);
+}
+
+async function attachOwners(items) {
+  const userIds = [...new Set(items.map((item) => String(item.userId)).filter(Boolean))];
+  const users = await User.find({ _id: { $in: userIds } })
+    .select('name email role status isDemo')
+    .lean();
+  const byId = new Map(users.map((user) => [user._id.toString(), safeUser(user)]));
+
+  return items.map((item) => ({
+    ...item,
+    user: byId.get(String(item.userId)) || null,
+  }));
+}
+
+async function findOwner(userId) {
+  if (!userId) return null;
+  return User.findById(userId).select('name email role status isDemo');
+}
+
+function assertDemoContentManageable(owner) {
+  if (owner?.isDemo) {
+    throw new ApiError(
+      409,
+      'Content owned by a built-in demo account is protected. Seed data cannot be archived, reset or deleted.',
+      'DEMO_CONTENT_PROTECTED'
+    );
+  }
+}
+
+async function recordAudit(actor, action, owner, details, req) {
+  await AuditLog.create({
+    actorId: actor._id,
+    actorEmail: actor.email,
+    action,
+    targetId: owner?._id || null,
+    targetEmail: owner?.email || '',
+    details,
+    ip: req.ip || '',
+    userAgent: (req.get('user-agent') || '').slice(0, 300),
+  });
+}
+
+function progressSummary(progress) {
+  if (!progress) return null;
+
+  return {
+    completedTopics: progress.completedTopics.length,
+    completedChallenges: progress.completedChallenges.length,
+    totalScore: progress.totalScore,
+    learningStreak: progress.learningStreak,
+    longestStreak: progress.longestStreak,
+    lastActiveDate: progress.lastActiveDate,
+    activityCount: progress.activities.length,
+  };
+}
+
+/* ------------------------------- Roadmaps ------------------------------- */
+
+export async function listRoadmaps(query) {
+  const filter = {};
+  const search = query.search?.trim() || '';
+
+  if (query.active !== 'all') filter.isActive = query.active === 'active';
+
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), 'i');
+    const ownerIds = await searchOwnerIds(search);
+    filter.$or = [
+      { title: regex },
+      { description: regex },
+      { learningGoal: regex },
+      { language: regex },
+      ...(ownerIds.length ? [{ userId: { $in: ownerIds } }] : []),
+    ];
+  }
+
+  const { docs, pagination } = await pageRecords({
+    model: Roadmap,
+    filter,
+    sort: { createdAt: -1 },
+    page: query.page,
+    limit: query.limit,
+    projection:
+      'userId title description learningGoal language skillLevel phases isActive createdAt updatedAt',
+  });
+
+  const items = docs.map((doc) => {
+    const topics = (doc.phases || []).flatMap((phase) => phase.topics || []);
+    return {
+      ...doc,
+      phaseCount: (doc.phases || []).length,
+      topicCount: topics.length,
+      completedTopics: topics.filter((topic) => topic.completed).length,
+    };
+  });
+
+  return { items: await attachOwners(items), pagination };
+}
+
+export async function getRoadmapRecord(id) {
+  const roadmap = await Roadmap.findById(id);
+  if (!roadmap) {
+    throw new ApiError(404, 'Roadmap not found.', 'ROADMAP_NOT_FOUND');
+  }
+
+  const [owner, progress] = await Promise.all([
+    findOwner(roadmap.userId),
+    Progress.findOne({ userId: roadmap.userId }),
+  ]);
+
+  const relatedTopics =
+    progress?.completedTopics.filter(
+      (topic) => topic.roadmapId.toString() === roadmap._id.toString()
+    ) || [];
+
+  const topics = roadmap.phases.flatMap((phase) => phase.topics || []);
+
+  return {
+    record: roadmap.toJSON(),
+    user: safeUser(owner),
+    related: {
+      progress: progressSummary(progress),
+      completedTopics: relatedTopics.length,
+      topicCount: topics.length,
+      phaseCount: roadmap.phases.length,
+    },
+  };
+}
+
+export async function setRoadmapActive(actor, id, isActive, req) {
+  assertManageAccess(actor);
+
+  const roadmap = await Roadmap.findById(id);
+  if (!roadmap) {
+    throw new ApiError(404, 'Roadmap not found.', 'ROADMAP_NOT_FOUND');
+  }
+
+  const owner = await findOwner(roadmap.userId);
+  assertDemoContentManageable(owner);
+
+  if (roadmap.isActive === isActive) {
+    return { record: roadmap.toJSON(), changed: false };
+  }
+
+  let archivedOthers = 0;
+  if (isActive) {
+    const result = await Roadmap.updateMany(
+      { userId: roadmap.userId, _id: { $ne: roadmap._id }, isActive: true },
+      { $set: { isActive: false } }
+    );
+    archivedOthers = result.modifiedCount;
+  }
+
+  roadmap.isActive = isActive;
+  await roadmap.save();
+
+  await recordAudit(
+    actor,
+    isActive ? 'roadmap.activated' : 'roadmap.archived',
+    owner,
+    {
+      roadmapId: roadmap._id.toString(),
+      title: roadmap.title,
+      archivedOthers,
+    },
+    req
+  );
+
+  return { record: roadmap.toJSON(), changed: true };
+}
+
+export async function deleteRoadmap(actor, id, req) {
+  assertManageAccess(actor);
+
+  const roadmap = await Roadmap.findById(id);
+  if (!roadmap) {
+    throw new ApiError(404, 'Roadmap not found.', 'ROADMAP_NOT_FOUND');
+  }
+
+  const owner = await findOwner(roadmap.userId);
+  assertDemoContentManageable(owner);
+
+  const progress = await Progress.findOne({ userId: roadmap.userId }).select(
+    'completedTopics'
+  );
+  const removedTopicCompletions =
+    progress?.completedTopics.filter(
+      (topic) => topic.roadmapId.toString() === roadmap._id.toString()
+    ).length || 0;
+
+  await Progress.updateMany(
+    { userId: roadmap.userId },
+    { $pull: { completedTopics: { roadmapId: roadmap._id } } }
+  );
+  await roadmap.deleteOne();
+
+  await recordAudit(
+    actor,
+    'roadmap.deleted',
+    owner,
+    {
+      roadmapId: roadmap._id.toString(),
+      title: roadmap.title,
+      removedTopicCompletions,
+    },
+    req
+  );
+
+  return { id: roadmap._id.toString(), model: 'roadmap', title: roadmap.title };
+}
+
+/* ------------------------------- Progress ------------------------------- */
+
+export async function listProgressRecords(query) {
+  const filter = {};
+  const search = query.search?.trim() || '';
+
+  if (search) {
+    const ownerIds = await searchOwnerIds(search);
+    filter.userId = { $in: ownerIds };
+  }
+
+  const { docs, pagination } = await pageRecords({
+    model: Progress,
+    filter,
+    sort: { lastActiveDate: -1, createdAt: -1 },
+    page: query.page,
+    limit: query.limit,
+    projection:
+      'userId completedTopics completedChallenges totalScore learningStreak longestStreak lastActiveDate activities createdAt updatedAt',
+  });
+
+  const items = docs.map((doc) => ({
+    ...doc,
+    completedTopicCount: doc.completedTopics.length,
+    completedChallengeCount: doc.completedChallenges.length,
+    activityCount: doc.activities.length,
+    latestActivity: doc.activities.at(-1) || null,
+  }));
+
+  return { items: await attachOwners(items), pagination };
+}
+
+export async function getProgressRecord(id) {
+  const progress = await Progress.findById(id);
+  if (!progress) {
+    throw new ApiError(404, 'Progress record not found.', 'PROGRESS_NOT_FOUND');
+  }
+
+  const [owner, roadmaps] = await Promise.all([
+    findOwner(progress.userId),
+    Roadmap.find({ userId: progress.userId })
+      .sort({ createdAt: -1 })
+      .select('title isActive phases createdAt')
+      .lean(),
+  ]);
+
+  return {
+    record: progress.toJSON(),
+    user: safeUser(owner),
+    related: {
+      summary: progressSummary(progress),
+      roadmaps: roadmaps.map((roadmap) => {
+        const topics = (roadmap.phases || []).flatMap((phase) => phase.topics || []);
+        return {
+          _id: roadmap._id,
+          title: roadmap.title,
+          isActive: roadmap.isActive,
+          topicCount: topics.length,
+          completedTopics: topics.filter((topic) => topic.completed).length,
+          createdAt: roadmap.createdAt,
+        };
+      }),
+    },
+  };
+}
+
+export async function resetProgressRecord(actor, id, req) {
+  assertManageAccess(actor);
+
+  const progress = await Progress.findById(id);
+  if (!progress) {
+    throw new ApiError(404, 'Progress record not found.', 'PROGRESS_NOT_FOUND');
+  }
+
+  const owner = await findOwner(progress.userId);
+  assertDemoContentManageable(owner);
+
+  const details = {
+    completedTopics: progress.completedTopics.length,
+    completedChallenges: progress.completedChallenges.length,
+    points: progress.totalScore,
+    activities: progress.activities.length,
+  };
+
+  await Progress.deleteOne({ _id: progress._id });
+  await Roadmap.updateMany(
+    { userId: progress.userId },
+    {
+      $set: {
+        'phases.$[].topics.$[].completed': false,
+        'phases.$[].topics.$[].completedAt': null,
+      },
+    }
+  );
+
+  await recordAudit(actor, 'progress.reset', owner, details, req);
+
+  return {
+    id: progress._id.toString(),
+    model: 'progress',
+    ...details,
+  };
+}
+
+/* --------------------------------- Chats -------------------------------- */
+
+export async function listChats(query) {
+  const filter = {};
+  const search = query.search?.trim() || '';
+
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), 'i');
+    const ownerIds = await searchOwnerIds(search);
+    filter.$or = [
+      { title: regex },
+      { 'messages.content': regex },
+      ...(ownerIds.length ? [{ userId: { $in: ownerIds } }] : []),
+    ];
+  }
+
+  const { docs, pagination } = await pageRecords({
+    model: Chat,
+    filter,
+    sort: { lastMessageAt: -1, createdAt: -1 },
+    page: query.page,
+    limit: query.limit,
+    projection: 'userId title messages lastMessageAt createdAt updatedAt',
+  });
+
+  const items = docs.map((doc) => {
+    const lastMessage = doc.messages.at(-1);
+    return {
+      ...doc,
+      messageCount: doc.messages.length,
+      preview: lastMessage?.content.slice(0, 220) || '',
+      lastRole: lastMessage?.role || null,
+    };
+  });
+
+  return { items: await attachOwners(items), pagination };
+}
+
+export async function getChatRecord(id) {
+  const chat = await Chat.findById(id);
+  if (!chat) {
+    throw new ApiError(404, 'Conversation not found.', 'CHAT_NOT_FOUND');
+  }
+
+  const owner = await findOwner(chat.userId);
+  return {
+    record: chat.toJSON(),
+    user: safeUser(owner),
+    related: { messageCount: chat.messages.length },
+  };
+}
+
+export async function deleteChat(actor, id, req) {
+  assertManageAccess(actor);
+
+  const chat = await Chat.findById(id);
+  if (!chat) {
+    throw new ApiError(404, 'Conversation not found.', 'CHAT_NOT_FOUND');
+  }
+
+  const owner = await findOwner(chat.userId);
+  assertDemoContentManageable(owner);
+
+  await chat.deleteOne();
+  await recordAudit(
+    actor,
+    'chat.deleted',
+    owner,
+    {
+      chatId: chat._id.toString(),
+      title: chat.title,
+      messages: chat.messages.length,
+    },
+    req
+  );
+
+  return { id: chat._id.toString(), model: 'chat', title: chat.title };
+}
+
+/* --------------------------- Project ideas ------------------------------ */
+
+export async function listProjectRecords(query) {
+  const filter = {};
+  const search = query.search?.trim() || '';
+
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), 'i');
+    const ownerIds = await searchOwnerIds(search);
+    filter.$or = [
+      { 'projects.title': regex },
+      { 'projects.description': regex },
+      { 'context.language': regex },
+      ...(ownerIds.length ? [{ userId: { $in: ownerIds } }] : []),
+    ];
+  }
+
+  const { docs, pagination } = await pageRecords({
+    model: ProjectRecommendation,
+    filter,
+    sort: { createdAt: -1 },
+    page: query.page,
+    limit: query.limit,
+    projection: 'userId context projects createdAt updatedAt',
+  });
+
+  const items = docs.map((doc) => ({
+    ...doc,
+    projectCount: doc.projects.length,
+    projectTitles: doc.projects.slice(0, 3).map((project) => project.title),
+    difficulty: doc.projects[0]?.difficulty || '',
+  }));
+
+  return { items: await attachOwners(items), pagination };
+}
+
+export async function getProjectRecord(id) {
+  const recommendation = await ProjectRecommendation.findById(id);
+  if (!recommendation) {
+    throw new ApiError(404, 'Project recommendation not found.', 'PROJECT_NOT_FOUND');
+  }
+
+  const owner = await findOwner(recommendation.userId);
+  return {
+    record: recommendation.toJSON(),
+    user: safeUser(owner),
+    related: { projectCount: recommendation.projects.length },
+  };
+}
+
+export async function deleteProjectRecord(actor, id, req) {
+  assertManageAccess(actor);
+
+  const recommendation = await ProjectRecommendation.findById(id);
+  if (!recommendation) {
+    throw new ApiError(404, 'Project recommendation not found.', 'PROJECT_NOT_FOUND');
+  }
+
+  const owner = await findOwner(recommendation.userId);
+  assertDemoContentManageable(owner);
+
+  await recommendation.deleteOne();
+  await recordAudit(
+    actor,
+    'project.deleted',
+    owner,
+    {
+      recommendationId: recommendation._id.toString(),
+      projects: recommendation.projects.map((project) => project.title),
+    },
+    req
+  );
+
+  return {
+    id: recommendation._id.toString(),
+    model: 'project',
+    title: recommendation.projects[0]?.title || 'Project recommendations',
+  };
+}
+
+/* ------------------------------ Agent runs ------------------------------ */
+
+export async function listAgentRuns(query) {
+  const filter = {};
+  const search = query.search?.trim() || '';
+
+  if (query.status !== 'all') filter.status = query.status;
+
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), 'i');
+    const ownerIds = await searchOwnerIds(search);
+    filter.$or = [
+      { input: regex },
+      { output: regex },
+      { toolTrace: regex },
+      ...(ownerIds.length ? [{ userId: { $in: ownerIds } }] : []),
+    ];
+  }
+
+  const { docs, pagination } = await pageRecords({
+    model: AgentRun,
+    filter,
+    sort: { createdAt: -1 },
+    page: query.page,
+    limit: query.limit,
+    projection:
+      'userId input output status steps toolTrace pendingActions createdAt updatedAt',
+  });
+
+  const items = docs.map((doc) => ({
+    ...doc,
+    outputPreview: doc.output.slice(0, 240),
+    toolCount: doc.toolTrace.length,
+    pendingCount: doc.pendingActions.filter((action) => action.status === 'pending').length,
+    appliedCount: doc.pendingActions.filter((action) => action.status === 'applied').length,
+  }));
+
+  return { items: await attachOwners(items), pagination };
+}
+
+export async function getAgentRunRecord(id) {
+  const run = await AgentRun.findById(id);
+  if (!run) {
+    throw new ApiError(404, 'Agent run not found.', 'AGENT_RUN_NOT_FOUND');
+  }
+
+  const owner = await findOwner(run.userId);
+  return {
+    record: run.toJSON(),
+    user: safeUser(owner),
+    related: {
+      pending: run.pendingActions.filter((action) => action.status === 'pending').length,
+      applied: run.pendingActions.filter((action) => action.status === 'applied').length,
+    },
+  };
+}
+
+export async function deleteAgentRun(actor, id, req) {
+  assertManageAccess(actor);
+
+  const run = await AgentRun.findById(id);
+  if (!run) {
+    throw new ApiError(404, 'Agent run not found.', 'AGENT_RUN_NOT_FOUND');
+  }
+
+  const owner = await findOwner(run.userId);
+  assertDemoContentManageable(owner);
+
+  await run.deleteOne();
+  await recordAudit(
+    actor,
+    'agent_run.deleted',
+    owner,
+    {
+      runId: run._id.toString(),
+      input: run.input.slice(0, 200),
+      pendingActions: run.pendingActions.length,
+    },
+    req
+  );
+
+  return { id: run._id.toString(), model: 'agent_run', title: run.input.slice(0, 120) };
+}

@@ -73,6 +73,35 @@ export const adminAuditQuerySchema = z
   })
   .strict();
 
+const adminDataQueryShape = {
+  search: z.string().trim().max(100).optional().default(''),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(10),
+};
+
+export const adminDataQuerySchema = z.object(adminDataQueryShape).strict();
+
+export const adminRoadmapQuerySchema = z
+  .object({
+    ...adminDataQueryShape,
+    active: z.enum(['all', 'active', 'archived']).optional().default('all'),
+  })
+  .strict();
+
+export const adminAgentRunQuerySchema = z
+  .object({
+    ...adminDataQueryShape,
+    status: z
+      .enum(['all', 'completed', 'awaiting_confirmation'])
+      .optional()
+      .default('all'),
+  })
+  .strict();
+
+export const adminContentParamsSchema = z.object({ id: objectIdSchema }).strict();
+
+export const adminRoadmapActiveSchema = z.object({ isActive: z.boolean() }).strict();
+
 export const generateRoadmapSchema = z
   .object({
     goal: z.string().trim().max(300).optional(),
