@@ -65,6 +65,7 @@ LifePilot-AI/
 │   ├── middleware/           # Auth, validation, errors, rate limits
 │   ├── models/               # Mongoose schemas
 │   ├── routes/               # API route definitions
+│   ├── scripts/              # Seed and maintenance scripts
 │   ├── services/             # Business logic, prompts and agent tools
 │   ├── tests/                # API and utility tests
 │   ├── utils/                # Shared helpers and Zod schemas
@@ -152,6 +153,27 @@ Set `GEMINI_API_KEY=` (blank) and restart the server. Authentication, onboarding
 
 The demo account does not depend on Gemini: its sample roadmap, completed topics and solved challenges are seeded into MongoDB the first time someone uses the demo login. Dashboard statistics are calculated from those saved records, not hard-coded. Because the demo account is shared, changes made during a demo are visible to the next visitor.
 
+### 5. Seed dummy data for every model
+
+With MongoDB running, add realistic sample data for users, roadmaps, progress, mentor chats, project recommendations, agent runs and audit logs:
+
+```bash
+npm run seed:dummy
+```
+
+The command is idempotent and only replaces the six seed accounts listed below. It does not touch your own account, the built-in demo accounts or any other data. Re-run it at any time to reset the seed workspace.
+
+| Login | Role | State |
+| --- | --- | --- |
+| `seed.superadmin@lifepilot.local` | superadmin | Active |
+| `seed.admin@lifepilot.local` | admin | Active |
+| `seed.ava@lifepilot.local` | learner | Active, React roadmap in progress |
+| `seed.noah@lifepilot.local` | learner | Active, Python automation roadmap |
+| `seed.mia@lifepilot.local` | learner | Active, frontend roadmap with a draft |
+| `seed.liam@lifepilot.local` | learner | Suspended account with existing data |
+
+The default password is `Seed@12345`; set `SEED_PASSWORD` to override it. The seed includes published, archived and draft roadmaps, completed topics and challenges, project sets, an agent run awaiting confirmation, and administrator audit history.
+
 ---
 
 ## Available scripts
@@ -166,6 +188,7 @@ Run these from the project root unless noted otherwise.
 | `npm run dev:client` | Run only the Vite frontend |
 | `npm run build` | Create a production build in `client/dist` |
 | `npm start` | Start the Express server |
+| `npm run seed:dummy` | Reset and seed dummy data for every MongoDB model |
 | `npm test` | Run the server test suite |
 
 ---

@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
+    "seed:dummy": "node scripts/seedDummyData.js",
     "test": "node --test --test-concurrency=1 tests/"
   },
   "dependencies": {
