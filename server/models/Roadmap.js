@@ -44,10 +44,17 @@ const roadmapSchema = new mongoose.Schema(
       },
     },
     isActive: { type: Boolean, default: true },
+    status: {
+      type: String,
+      enum: ['draft', 'published'],
+      default: 'published',
+      index: true,
+    },
+    publishedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
 
-roadmapSchema.index({ userId: 1, isActive: 1, createdAt: -1 });
+roadmapSchema.index({ userId: 1, status: 1, isActive: 1, createdAt: -1 });
 
 export const Roadmap = mongoose.model('Roadmap', roadmapSchema);

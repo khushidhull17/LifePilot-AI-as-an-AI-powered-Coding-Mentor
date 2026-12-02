@@ -6,8 +6,14 @@ import { computeRoadmapStats, flattenTopics } from '../utils/roadmap.js';
 import { ApiError } from '../utils/ApiError.js';
 import { recordMilestone, recordTopicCompletion, removeTopicCompletion } from './progressService.js';
 
+/**
+ * Drafts are admin-only. The `$ne` clause also treats roadmaps created before
+ * draft/published support as published.
+ */
 export const getActiveRoadmap = (userId) =>
-  Roadmap.findOne({ userId, isActive: true }).sort({ createdAt: -1 });
+  Roadmap.findOne({ userId, isActive: true, status: { $ne: 'draft' } }).sort({
+    createdAt: -1,
+  });
 
 /**
  * Ask Gemini for a structured roadmap and store it only after validation.
@@ -39,6 +45,8 @@ export async function saveRoadmapPlan(user, plan) {
     skillLevel: user.skillLevel || '',
     phases: validated.phases,
     isActive: true,
+    status: 'published',
+    publishedAt: new Date(),
   });
 
   // Archive older roadmaps only after the new one saved successfully.

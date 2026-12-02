@@ -152,7 +152,11 @@ export async function recordMilestone(userId, { type, title, description = '', m
 export async function getProgressSummary(user) {
   const [progress, roadmap] = await Promise.all([
     getOrCreateProgress(user._id),
-    Roadmap.findOne({ userId: user._id, isActive: true }).sort({ createdAt: -1 }),
+    Roadmap.findOne({
+      userId: user._id,
+      isActive: true,
+      status: { $ne: 'draft' },
+    }).sort({ createdAt: -1 }),
   ]);
 
   const roadmapStats = computeRoadmapStats(roadmap);

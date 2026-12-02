@@ -1,5 +1,6 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
+  createRoadmapRecord,
   deleteAgentRun,
   deleteChat,
   deleteProjectRecord,
@@ -16,6 +17,8 @@ import {
   listRoadmaps,
   resetProgressRecord,
   setRoadmapActive,
+  setRoadmapStatus,
+  updateRoadmapRecord,
 } from '../services/adminDataService.js';
 
 export const getRoadmaps = asyncHandler(async (req, res) => {
@@ -24,6 +27,41 @@ export const getRoadmaps = asyncHandler(async (req, res) => {
 
 export const getRoadmap = asyncHandler(async (req, res) => {
   res.json(await getRoadmapRecord(req.params.id));
+});
+
+export const createRoadmap = asyncHandler(async (req, res) => {
+  const result = await createRoadmapRecord(req.user, req.body, req);
+  res.status(201).json({
+    ...result,
+    message:
+      result.record.status === 'published'
+        ? 'Roadmap published and activated for the learner.'
+        : 'Roadmap saved as a draft. It is hidden from the learner until published.',
+  });
+});
+
+export const updateRoadmap = asyncHandler(async (req, res) => {
+  res.json({
+    ...(await updateRoadmapRecord(req.user, req.params.id, req.body, req)),
+    message: 'Roadmap content updated. Learner progress was kept in sync.',
+  });
+});
+
+export const updateRoadmapStatus = asyncHandler(async (req, res) => {
+  const result = await setRoadmapStatus(
+    req.user,
+    req.params.id,
+    req.body.status,
+    req
+  );
+  res.json({
+    ...result,
+    message: result.changed
+      ? req.body.status === 'published'
+        ? 'Roadmap published and activated. The learner’s other active roadmap was archived.'
+        : 'Roadmap moved to draft and hidden from the learner.'
+      : `This roadmap is already ${req.body.status}.`,
+  });
 });
 
 export const updateRoadmapActive = asyncHandler(async (req, res) => {

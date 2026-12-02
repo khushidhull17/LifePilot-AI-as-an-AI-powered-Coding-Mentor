@@ -14,7 +14,7 @@ The app uses **real Gemini API responses** and **real MongoDB data** for roadmap
 - **One-click demo logins** — the login page opens a shared learner account with a preloaded roadmap, progress and practice history, or a shared superadmin account that opens the administration workspace. Both are created automatically on first use, so the whole app can be explored without signing up or configuring Gemini.
 - **Roles and permissions** — learners, administrators and superadmins, enforced by permission checks on every administration route. Administrators get read-only oversight of users and content; superadmins can change roles, suspend accounts, manage every stored model and delete records.
 - **Admin control room** — live platform metrics, a searchable/paginated user directory, account actions and an append-only audit log, all backed by real MongoDB data.
-- **Full model data manager** — inspect, search and filter every stored collection: roadmaps, progress records, mentor chats, project recommendations and agent runs. Superadmins can archive/reactivate roadmaps, reset progress and delete records; demo-owned content is inspectable but protected.
+- **Full model data manager** — inspect, search and filter every stored collection: roadmaps, progress records, mentor chats, project recommendations and agent runs. Superadmins can create roadmaps from scratch, edit phases and topics, save them as drafts, publish them, archive/activate, reset progress and delete records. Drafts stay hidden from learners until published; demo-owned content is inspectable but protected.
 - **Onboarding** — collects coding level, preferred language, daily study time and learning goal.
 - **AI roadmap generator** — Gemini creates phases, topics, explanations, time estimates, exercises and mini-projects. Progress is saved per topic.
 - **AI coding mentor** — multi-turn chat with saved history, beginner-friendly explanations, line-by-line help, hints before solutions and Hinglish support.
@@ -210,7 +210,10 @@ All routes are prefixed with `/api`. Protected routes require `Authorization: Be
 | `DELETE` | `/admin/users/:userId` | `users:delete` | Delete an account and its learning data (superadmin only) |
 | `GET` | `/admin/data/:model` | `data:read` | Paginated data directory; model is `roadmaps`, `progress`, `chats`, `projects` or `agent-runs` |
 | `GET` | `/admin/data/:model/:id` | `data:read` | Full record, owner and related context |
-| `PATCH` | `/admin/data/roadmaps/:id/active` | `data:manage` | Archive or activate a roadmap; activation archives the learner's other active roadmap |
+| `POST` | `/admin/data/roadmaps` | `data:manage` | Create a draft or published roadmap for a learner |
+| `PATCH` | `/admin/data/roadmaps/:id` | `data:manage` | Edit roadmap details, phases, topics and exercises |
+| `PATCH` | `/admin/data/roadmaps/:id/status` | `data:manage` | Publish a draft or move a roadmap back to draft |
+| `PATCH` | `/admin/data/roadmaps/:id/active` | `data:manage` | Archive or activate a published roadmap; activation archives the learner's other active roadmap |
 | `DELETE` | `/admin/data/roadmaps/:id` | `data:manage` | Delete a roadmap and its completed-topic entries |
 | `DELETE` | `/admin/data/progress/:id` | `data:manage` | Reset progress and clear every roadmap topic checkmark for that learner |
 | `DELETE` | `/admin/data/chats/:id` | `data:manage` | Delete a mentor conversation |
@@ -257,7 +260,7 @@ The server is the source of truth. Every protected route reloads the user docume
 | `users:role` — promote or demote roles | — | — | Yes |
 | `users:status` — suspend or reactivate accounts | — | — | Yes |
 | `users:delete` — delete accounts and their data | — | — | Yes |
-| `data:manage` — archive roadmaps, reset progress and delete records | — | — | Yes |
+| `data:manage` — create/edit/publish/draft roadmaps, reset progress and delete records | — | — | Yes |
 
 Enforced guardrails:
 
@@ -268,8 +271,11 @@ Enforced guardrails:
 - Role and status changes take effect immediately because permissions are read from the current user document, not from the JWT payload.
 - Every role change, suspension, reactivation and deletion is written to an append-only audit log with the actor, target, timestamp, IP and user agent.
 - Deleting a user also removes their roadmaps, progress, chats, project recommendations and agent runs.
-- Every content read and mutation is permission-checked; the data service re-checks `data:manage` before any archive, reset or delete.
-- Activating a roadmap archives the learner's other active roadmaps so each learner has one active path.
+- Every content read and mutation is permission-checked; the data service re-checks `data:manage` before any create, edit, publish/draft, archive, reset or delete.
+- Draft roadmaps are hidden from the learner and cannot be activated. Publishing makes the roadmap visible and active, and archives the learner's other active roadmaps.
+- Moving a published roadmap back to draft deactivates and hides it without deleting its phases, topics or saved completion history.
+- Editing roadmap content preserves completion for retained topic IDs, removes progress entries for deleted topics and updates stored titles/time estimates.
+- Activating a published roadmap archives the learner's other active roadmaps so each learner has one active path.
 - Deleting a roadmap also removes its completed-topic entries from the learner's progress record.
 - Resetting progress deletes the progress document and clears all roadmap topic checkmarks, challenges, points and streaks.
 - Content owned by built-in learner or superadmin demo accounts can be inspected but not changed or deleted.
@@ -309,7 +315,8 @@ The tests use `mongodb-memory-server`, so they do not touch your development dat
 - Admin guardrails: self-management blocks, demo-account protection, last-superadmin protection and suspended-session invalidation.
 - User directory search/filter/pagination, cascade deletion of learning data and audit-log entries.
 - Full model data management: list/detail reads for roadmaps, progress, chats, projects and agent runs; archive/activate, progress reset, record deletion, owner search, status filters, pagination and validation.
-- Content guardrails: demo-owned content protection, roadmap/progress consistency after deletion or reset, and content audit entries.
+- Roadmap authoring: superadmin create/edit, draft/published filters, publish/draft transitions, draft visibility, activation rules and owner selection.
+- Content guardrails: demo-owned content protection, roadmap/progress consistency after edits, deletion or reset, and content audit entries.
 - Roadmap statistics and topic completion, including reopening topics and cross-user access checks.
 - Practice solution hiding, one-time scoring and progress integration.
 - Agent confirmation, dismissal, ownership checks and roadmap replacement.
@@ -354,7 +361,8 @@ When `client/dist` exists, Express serves the built React app and its client-sid
 ## Notes
 
 - Practice challenges are curated static learning content. Scores and completions are stored in MongoDB, while solutions are revealed only after a user marks a challenge as solved.
-- Old roadmaps are archived with `isActive: false` instead of being deleted. Superadmins can activate an archived roadmap from the data manager, which archives the learner's other active roadmap.
+- Old roadmaps are archived with `isActive: false` instead of being deleted. Superadmins can create new roadmaps, edit existing ones, save drafts, publish and activate them from the data manager.
+- Draft roadmaps are excluded from learner roadmap, dashboard, mentor and project context queries. Publishing a draft activates it and archives the learner's other active roadmap.
 - One user can never read or modify another user's roadmap, chats, progress or agent runs. Administrators get read-only access to platform data; only superadmins can mutate it.
 - The data manager is an administrative view over the same MongoDB models used by the learner app. There is no separate copy of the data.
 - Administration permissions are checked on the server for every request; hiding a button in the UI is never treated as security.

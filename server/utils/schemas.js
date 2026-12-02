@@ -84,6 +84,7 @@ export const adminDataQuerySchema = z.object(adminDataQueryShape).strict();
 export const adminRoadmapQuerySchema = z
   .object({
     ...adminDataQueryShape,
+    status: z.enum(['all', 'draft', 'published']).optional().default('all'),
     active: z.enum(['all', 'active', 'archived']).optional().default('all'),
   })
   .strict();
@@ -101,6 +102,49 @@ export const adminAgentRunQuerySchema = z
 export const adminContentParamsSchema = z.object({ id: objectIdSchema }).strict();
 
 export const adminRoadmapActiveSchema = z.object({ isActive: z.boolean() }).strict();
+
+const adminRoadmapTopicSchema = z
+  .object({
+    _id: objectIdSchema.optional(),
+    title: z.string().trim().min(3).max(160),
+    explanation: z.string().trim().min(10).max(1500),
+    estimatedMinutes: z.coerce.number().int().min(5).max(600).default(45),
+    exercises: z.array(z.string().trim().min(1).max(400)).max(20).default([]),
+    miniProject: z.string().trim().max(600).optional().default(''),
+  })
+  .strict();
+
+const adminRoadmapPhaseSchema = z
+  .object({
+    _id: objectIdSchema.optional(),
+    title: z.string().trim().min(3).max(160),
+    description: z.string().trim().min(5).max(800),
+    estimatedHours: z.coerce.number().min(1).max(200).default(8),
+    topics: z.array(adminRoadmapTopicSchema).min(1).max(12),
+  })
+  .strict();
+
+export const adminRoadmapContentSchema = z
+  .object({
+    title: z.string().trim().min(3).max(160),
+    description: z.string().trim().min(20).max(1200),
+    learningGoal: z.string().trim().max(300).optional().default(''),
+    language: z.string().trim().max(80).optional().default(''),
+    skillLevel: z.string().trim().max(40).optional().default(''),
+    phases: z.array(adminRoadmapPhaseSchema).min(1).max(12),
+  })
+  .strict();
+
+export const adminRoadmapCreateSchema = adminRoadmapContentSchema
+  .extend({
+    ownerId: objectIdSchema,
+    status: z.enum(['draft', 'published']).optional().default('draft'),
+  })
+  .strict();
+
+export const adminRoadmapStatusSchema = z
+  .object({ status: z.enum(['draft', 'published']) })
+  .strict();
 
 export const generateRoadmapSchema = z
   .object({

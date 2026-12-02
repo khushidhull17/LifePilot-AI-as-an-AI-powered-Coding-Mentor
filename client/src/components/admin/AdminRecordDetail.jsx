@@ -104,9 +104,14 @@ function RoadmapDetail({ record, related }) {
               Created {formatDate(record.createdAt)} · Updated {formatDate(record.updatedAt)}
             </p>
           </div>
-          <Badge tone={record.isActive ? 'emerald' : 'slate'}>
-            {record.isActive ? 'Active' : 'Archived'}
-          </Badge>
+          <div className="flex flex-wrap gap-2">
+            <Badge tone={record.status === 'draft' ? 'amber' : 'emerald'}>
+              {record.status === 'draft' ? 'Draft' : 'Published'}
+            </Badge>
+            <Badge tone={record.isActive ? 'blue' : 'slate'}>
+              {record.isActive ? 'Active' : 'Archived'}
+            </Badge>
+          </div>
         </div>
         <p className="mt-3 text-sm leading-relaxed text-ink-muted">{record.description}</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -114,7 +119,16 @@ function RoadmapDetail({ record, related }) {
           {record.skillLevel ? <MetaChip>{record.skillLevel}</MetaChip> : null}
           <MetaChip>{record.phases.length} phases</MetaChip>
           <MetaChip>{topicCount} topics</MetaChip>
+          {record.publishedAt ? (
+            <MetaChip>Published {formatDate(record.publishedAt)}</MetaChip>
+          ) : null}
         </div>
+        {record.status === 'draft' ? (
+          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-800">
+            This roadmap is a draft. It is hidden from the learner and cannot be activated until it
+            is published.
+          </p>
+        ) : null}
         {record.learningGoal ? (
           <p className="mt-3 rounded-xl border border-brand-100 bg-brand-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-brand-800">
             <span className="font-semibold">Goal:</span> {record.learningGoal}

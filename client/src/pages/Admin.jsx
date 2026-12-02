@@ -61,6 +61,10 @@ const auditActionLabels = {
   'user.suspended': 'Account suspended',
   'user.activated': 'Account reactivated',
   'user.deleted': 'Account deleted',
+  'roadmap.created': 'Roadmap created',
+  'roadmap.updated': 'Roadmap updated',
+  'roadmap.published': 'Roadmap published',
+  'roadmap.drafted': 'Roadmap moved to draft',
   'roadmap.archived': 'Roadmap archived',
   'roadmap.activated': 'Roadmap activated',
   'roadmap.deleted': 'Roadmap deleted',
@@ -80,6 +84,18 @@ function auditDetailText(log) {
       return 'Access revoked';
     case 'user.activated':
       return 'Access restored';
+    case 'roadmap.created':
+      return `${log.details?.title || 'Roadmap'} · ${
+        log.details?.status === 'published' ? 'published' : 'draft'
+      }`;
+    case 'roadmap.updated':
+      return `${log.details?.title || 'Roadmap'} · ${
+        log.details?.topics || 0
+      } topics`;
+    case 'roadmap.published':
+      return log.details?.title || 'Roadmap published';
+    case 'roadmap.drafted':
+      return log.details?.title || 'Roadmap moved to draft';
     case 'roadmap.archived':
       return log.details?.title || 'Roadmap archived';
     case 'roadmap.activated':
@@ -1151,6 +1167,9 @@ export default function Admin() {
                   'Only superadmins can change roles, suspend accounts, manage content or delete users.',
                   'At least one active superadmin must remain at all times.',
                   'Every roadmap, progress record, mentor chat, project set and agent run can be inspected in the data manager.',
+                  'Superadmins can create, edit, publish/draft and delete roadmaps for any learner.',
+                  'Draft roadmaps are hidden from learners and cannot be activated until published.',
+                  'Publishing a roadmap makes it active and archives the learner’s other active roadmap.',
                   'Deleting a roadmap removes its completed-topic entries; resetting progress clears roadmap checkmarks.',
                   'Content owned by built-in demo accounts is inspectable but protected from changes.',
                   'Every role, status, content and deletion action is written to the append-only audit log.',

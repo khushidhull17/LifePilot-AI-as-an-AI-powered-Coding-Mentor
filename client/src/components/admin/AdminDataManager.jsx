@@ -8,9 +8,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  FileText,
   FolderKanban,
+  Globe2,
   MessageSquare,
+  Pencil,
   PlayCircle,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -22,6 +26,7 @@ import Modal from '../Modal.jsx';
 import ConfirmDialog from '../ConfirmDialog.jsx';
 import Spinner from '../Spinner.jsx';
 import AdminRecordDetail from './AdminRecordDetail.jsx';
+import AdminRoadmapEditor from './AdminRoadmapEditor.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { api, errorMessage } from '../../lib/api.js';
 import { cn, formatDate, initials, timeAgo } from '../../lib/utils.js';
@@ -32,13 +37,13 @@ const MODELS = [
     endpoint: 'roadmaps',
     label: 'Roadmaps',
     icon: BookOpenCheck,
-    description: 'Generated learning paths, phases and topic completion.',
+    description: 'Draft and published learning paths, phases and topic completion.',
     searchPlaceholder: 'Search title, language or learner',
-    filterParam: 'active',
+    filterParam: 'status',
     filterOptions: [
       { value: 'all', label: 'All roadmaps' },
-      { value: 'active', label: 'Active' },
-      { value: 'archived', label: 'Archived' },
+      { value: 'published', label: 'Published' },
+      { value: 'draft', label: 'Drafts' },
     ],
     emptyTitle: 'No roadmaps found',
     emptyDescription: 'Learners have not generated a matching roadmap yet.',
@@ -46,7 +51,7 @@ const MODELS = [
     subtitle: (item) =>
       `${item.phaseCount} phases · ${item.topicCount} topics · ${item.completedTopics} completed`,
     meta: (item) => [
-      item.isActive ? 'Active' : 'Archived',
+      item.status === 'draft' ? 'Draft' : item.isActive ? 'Published · Active' : 'Published · Archived',
       item.language || 'No language',
       item.skillLevel || 'Any level',
     ],
@@ -196,6 +201,40 @@ function getActionCopy(action) {
     };
   }
 
+  if (type === 'status') {
+    const publishing = value === 'published';
+
+    return {
+      title: publishing ? 'Publish this roadmap?' : 'Move this roadmap to draft?',
+      description: `${item.title} · ${item.user?.name || 'Unknown learner'}`,
+      confirmLabel: publishing ? 'Publish roadmap' : 'Move to draft',
+      tone: publishing ? 'brand' : 'danger',
+      body: publishing ? (
+        <div className="space-y-3 text-sm leading-relaxed text-ink-muted">
+          <p>
+            The roadmap becomes visible in the learner&apos;s workspace and is made their active path.
+            Any other active roadmap owned by this learner is archived automatically.
+          </p>
+          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Check the phases and topics in the editor before publishing. Published content is
+            learner-facing immediately.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3 text-sm leading-relaxed text-ink-muted">
+          <p>
+            The roadmap is hidden from the learner immediately and is no longer their active path.
+            Phases, topics and saved completion history stay in MongoDB.
+          </p>
+          <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            If this was the learner&apos;s active roadmap, their workspace will show the
+            &quot;generate a roadmap&quot; state until another published roadmap is activated.
+          </p>
+        </div>
+      ),
+    };
+  }
+
   if (model.id === 'progress') {
     return {
       title: 'Reset this learner’s progress?',
@@ -311,6 +350,7 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
   const [detail, setDetail] = useState(null);
   const [action, setAction] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [editor, setEditor] = useState(null);
   const detailRequest = useRef(0);
 
   useEffect(() => {
@@ -351,6 +391,7 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
     setItems([]);
     closeDetail();
     setAction(null);
+    setEditor(null);
   };
 
   const submitSearch = (event) => {
@@ -395,6 +436,29 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
     setAction({ modelId, model, type, item, value });
   };
 
+  const openCreateEditor = () => {
+    setEditor({ mode: 'create', record: null });
+  };
+
+  const openEditEditor = (item) => {
+    setEditor({ mode: 'edit', record: item });
+  };
+
+  const handleRoadmapSaved = (data) => {
+    const wasEdit = editor?.mode === 'edit';
+    setEditor(null);
+    setRefreshKey((current) => current + 1);
+    if (data?.record?._id && detail?.record?._id === data.record._id) {
+      closeDetail();
+    }
+    addToast({
+      type: 'success',
+      title: wasEdit ? 'Roadmap updated' : 'Roadmap created',
+      message: data?.message || 'The roadmap was saved.',
+    });
+    onDataChanged?.();
+  };
+
   const confirmAction = async () => {
     if (!action) return;
 
@@ -410,6 +474,16 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
           message: value
             ? `${item.title} is now the learner's active roadmap.`
             : `${item.title} was archived.`,
+        });
+      } else if (type === 'status') {
+        await api.patch(`/admin/data/roadmaps/${item._id}/status`, { status: value });
+        addToast({
+          type: 'success',
+          title: value === 'published' ? 'Roadmap published' : 'Roadmap moved to draft',
+          message:
+            value === 'published'
+              ? `${item.title} is now visible and active for the learner.`
+              : `${item.title} is now hidden from the learner.`,
         });
       } else if (actionModel.id === 'progress') {
         await api.delete(`/admin/data/progress/${item._id}`);
@@ -427,10 +501,9 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
         });
       }
 
-      const removedId = item._id;
       setAction(null);
       setRefreshKey((current) => current + 1);
-      if (detail?.record?._id === removedId) closeDetail();
+      if (detail?.record?._id === item._id) closeDetail();
       onDataChanged?.();
     } catch (err) {
       addToast({
@@ -485,6 +558,12 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
             {pagination.total} records
           </span>
+          {model.id === 'roadmaps' && canManage ? (
+            <button type="button" onClick={openCreateEditor} className="btn-primary btn-sm">
+              <Plus className="h-4 w-4" />
+              New roadmap
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setRefreshKey((current) => current + 1)}
@@ -663,22 +742,74 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
                               </button>
 
                               {model.id === 'roadmaps' && canManage ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    requestAction('active', item, !item.isActive)
-                                  }
-                                  disabled={locked}
-                                  title={lockReason || (item.isActive ? 'Archive roadmap' : 'Activate roadmap')}
-                                  className="btn-secondary btn-sm"
-                                >
-                                  {item.isActive ? (
-                                    <Archive className="h-3.5 w-3.5" />
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditEditor(item)}
+                                    disabled={locked}
+                                    title={lockReason || 'Edit roadmap content'}
+                                    aria-label={`Edit ${model.title(item)}`}
+                                    className="btn-secondary btn-sm !px-2.5"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+
+                                  {item.status === 'draft' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        requestAction('status', item, 'published')
+                                      }
+                                      disabled={locked}
+                                      title={lockReason || 'Publish roadmap'}
+                                      className="btn-primary btn-sm"
+                                    >
+                                      <Globe2 className="h-3.5 w-3.5" />
+                                      Publish
+                                    </button>
                                   ) : (
-                                    <PlayCircle className="h-3.5 w-3.5" />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        requestAction('status', item, 'draft')
+                                      }
+                                      disabled={locked}
+                                      title={lockReason || 'Move roadmap to draft'}
+                                      aria-label={`Move ${model.title(item)} to draft`}
+                                      className="btn-secondary btn-sm !px-2.5"
+                                    >
+                                      <FileText className="h-3.5 w-3.5" />
+                                    </button>
                                   )}
-                                  {item.isActive ? 'Archive' : 'Activate'}
-                                </button>
+
+                                  {item.status !== 'draft' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        requestAction('active', item, !item.isActive)
+                                      }
+                                      disabled={locked}
+                                      title={
+                                        lockReason ||
+                                        (item.isActive
+                                          ? 'Archive roadmap'
+                                          : 'Activate roadmap')
+                                      }
+                                      aria-label={
+                                        item.isActive
+                                          ? `Archive ${model.title(item)}`
+                                          : `Activate ${model.title(item)}`
+                                      }
+                                      className="btn-secondary btn-sm !px-2.5"
+                                    >
+                                      {item.isActive ? (
+                                        <Archive className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <PlayCircle className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
+                                  ) : null}
+                                </>
                               ) : null}
 
                               {canManage ? (
@@ -771,6 +902,14 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
           )}
         </div>
       )}
+
+      <AdminRoadmapEditor
+        open={Boolean(editor)}
+        mode={editor?.mode || 'create'}
+        record={editor?.record || null}
+        onClose={() => setEditor(null)}
+        onSaved={handleRoadmapSaved}
+      />
 
       <Modal
         open={Boolean(detail)}

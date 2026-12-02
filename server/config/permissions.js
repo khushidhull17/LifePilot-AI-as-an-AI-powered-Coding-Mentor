@@ -29,7 +29,7 @@ export const ROLE_DESCRIPTIONS = {
   admin:
     'Read-only oversight of users, learner content, summaries and the audit log.',
   superadmin:
-    'Full control over users, learner content, account status, platform records and audit history.',
+    'Full control over users, learner content authoring, account status, platform records and audit history.',
 };
 
 export const PERMISSION_LABELS = {
@@ -41,7 +41,7 @@ export const PERMISSION_LABELS = {
   [PERMISSIONS.DATA_READ]:
     'Inspect roadmaps, progress, mentor chats, project recommendations and agent runs',
   [PERMISSIONS.DATA_MANAGE]:
-    'Archive roadmaps, reset progress and delete platform records',
+    'Create, edit and publish roadmaps, reset progress and delete platform records',
   [PERMISSIONS.AUDIT_READ]: 'Read the administrator audit log',
 };
 

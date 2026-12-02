@@ -8,6 +8,7 @@ import {
   updateStatus,
 } from '../controllers/adminController.js';
 import {
+  createRoadmap,
   getAgentRun,
   getAgentRuns,
   getChat,
@@ -23,7 +24,9 @@ import {
   removeProject,
   removeRoadmap,
   resetProgress,
+  updateRoadmap,
   updateRoadmapActive,
+  updateRoadmapStatus,
 } from '../controllers/adminDataController.js';
 import { requirePermission, protect } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -36,7 +39,10 @@ import {
   adminContentParamsSchema,
   adminDataQuerySchema,
   adminRoadmapActiveSchema,
+  adminRoadmapContentSchema,
+  adminRoadmapCreateSchema,
   adminRoadmapQuerySchema,
+  adminRoadmapStatusSchema,
   adminUsersQuerySchema,
   adminUserIdSchema,
 } from '../utils/schemas.js';
@@ -82,6 +88,12 @@ router.get(
   validate({ query: adminRoadmapQuerySchema }),
   getRoadmaps
 );
+router.post(
+  '/data/roadmaps',
+  requirePermission(PERMISSIONS.DATA_MANAGE),
+  validate({ body: adminRoadmapCreateSchema }),
+  createRoadmap
+);
 router.get(
   '/data/roadmaps/:id',
   requirePermission(PERMISSIONS.DATA_READ),
@@ -89,10 +101,22 @@ router.get(
   getRoadmap
 );
 router.patch(
+  '/data/roadmaps/:id/status',
+  requirePermission(PERMISSIONS.DATA_MANAGE),
+  validate({ params: adminContentParamsSchema, body: adminRoadmapStatusSchema }),
+  updateRoadmapStatus
+);
+router.patch(
   '/data/roadmaps/:id/active',
   requirePermission(PERMISSIONS.DATA_MANAGE),
   validate({ params: adminContentParamsSchema, body: adminRoadmapActiveSchema }),
   updateRoadmapActive
+);
+router.patch(
+  '/data/roadmaps/:id',
+  requirePermission(PERMISSIONS.DATA_MANAGE),
+  validate({ params: adminContentParamsSchema, body: adminRoadmapContentSchema }),
+  updateRoadmap
 );
 router.delete(
   '/data/roadmaps/:id',

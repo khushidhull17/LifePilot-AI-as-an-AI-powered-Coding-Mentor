@@ -248,6 +248,8 @@ async function createDemoRoadmap(user) {
     userId: user._id,
     ...plan,
     isActive: true,
+    status: 'published',
+    publishedAt: new Date(),
   });
 }
 
@@ -330,9 +332,11 @@ async function createDemoProgress(user, roadmap) {
 }
 
 async function ensureDemoWorkspace(user) {
-  let roadmap = await Roadmap.findOne({ userId: user._id, isActive: true }).sort({
-    createdAt: -1,
-  });
+  let roadmap = await Roadmap.findOne({
+    userId: user._id,
+    isActive: true,
+    status: { $ne: 'draft' },
+  }).sort({ createdAt: -1 });
   let createdRoadmap = false;
 
   if (!roadmap) {

@@ -134,10 +134,142 @@ function progressSummary(progress) {
 
 /* ------------------------------- Roadmaps ------------------------------- */
 
+function roadmapStatus(roadmap) {
+  return roadmap?.status === 'draft' ? 'draft' : 'published';
+}
+
+function serializeRoadmap(roadmap) {
+  const record = typeof roadmap.toJSON === 'function' ? roadmap.toJSON() : { ...roadmap };
+  return { ...record, status: roadmapStatus(record) };
+}
+
+function cleanRoadmapPhases(phases, existingPhases = []) {
+  const existingPhaseIds = new Set(
+    existingPhases.map((phase) => phase._id.toString())
+  );
+  const existingTopics = new Map(
+    existingPhases.flatMap((phase) =>
+      (phase.topics || []).map((topic) => [topic._id.toString(), topic])
+    )
+  );
+
+  const seenPhaseIds = new Set();
+  const seenTopicIds = new Set();
+
+  for (const phase of phases) {
+    if (phase._id) {
+      if (!existingPhaseIds.has(phase._id) || seenPhaseIds.has(phase._id)) {
+        throw new ApiError(
+          409,
+          'The roadmap structure changed while you were editing. Refresh and try again.',
+          'ROADMAP_STRUCTURE_CHANGED'
+        );
+      }
+      seenPhaseIds.add(phase._id);
+    }
+
+    for (const topic of phase.topics) {
+      if (!topic._id) continue;
+      if (!existingTopics.has(topic._id) || seenTopicIds.has(topic._id)) {
+        throw new ApiError(
+          409,
+          'The roadmap structure changed while you were editing. Refresh and try again.',
+          'ROADMAP_STRUCTURE_CHANGED'
+        );
+      }
+      seenTopicIds.add(topic._id);
+    }
+  }
+
+  return phases.map((phase) => {
+    const nextPhase = {
+      title: phase.title,
+      description: phase.description,
+      estimatedHours: phase.estimatedHours,
+      topics: phase.topics.map((topic) => {
+        const previous = topic._id ? existingTopics.get(topic._id) : null;
+        const nextTopic = {
+          title: topic.title,
+          explanation: topic.explanation,
+          estimatedMinutes: topic.estimatedMinutes,
+          exercises: topic.exercises,
+          miniProject: topic.miniProject,
+          completed: Boolean(previous?.completed),
+          completedAt: previous?.completed ? previous.completedAt : null,
+        };
+
+        if (topic._id) nextTopic._id = topic._id;
+        return nextTopic;
+      }),
+    };
+
+    if (phase._id) nextPhase._id = phase._id;
+    return nextPhase;
+  });
+}
+
+/**
+ * Editing a roadmap can rename or remove topics. Keep the learner's Progress
+ * entries aligned with the edited content instead of leaving orphaned records.
+ */
+async function syncProgressAfterRoadmapEdit(roadmap) {
+  const progress = await Progress.findOne({ userId: roadmap.userId });
+  if (!progress) return { removedCompletions: 0, updatedCompletions: 0 };
+
+  const topics = new Map(
+    roadmap.phases.flatMap((phase) =>
+      (phase.topics || []).map((topic) => [
+        topic._id.toString(),
+        {
+          title: topic.title,
+          phaseTitle: phase.title,
+          estimatedMinutes: topic.estimatedMinutes,
+        },
+      ])
+    )
+  );
+
+  let removedCompletions = 0;
+  let updatedCompletions = 0;
+  const nextCompletions = [];
+
+  for (const completion of progress.completedTopics) {
+    if (completion.roadmapId.toString() !== roadmap._id.toString()) {
+      nextCompletions.push(completion);
+      continue;
+    }
+
+    const topic = topics.get(completion.topicId.toString());
+    if (!topic) {
+      removedCompletions += 1;
+      continue;
+    }
+
+    let changed = false;
+    for (const field of ['title', 'phaseTitle', 'estimatedMinutes']) {
+      if (completion[field] !== topic[field]) {
+        completion[field] = topic[field];
+        changed = true;
+      }
+    }
+    if (changed) updatedCompletions += 1;
+    nextCompletions.push(completion);
+  }
+
+  if (removedCompletions || updatedCompletions) {
+    progress.completedTopics = nextCompletions;
+    await progress.save();
+  }
+
+  return { removedCompletions, updatedCompletions };
+}
+
 export async function listRoadmaps(query) {
   const filter = {};
   const search = query.search?.trim() || '';
 
+  if (query.status === 'draft') filter.status = 'draft';
+  if (query.status === 'published') filter.status = { $ne: 'draft' };
   if (query.active !== 'all') filter.isActive = query.active === 'active';
 
   if (search) {
@@ -159,13 +291,15 @@ export async function listRoadmaps(query) {
     page: query.page,
     limit: query.limit,
     projection:
-      'userId title description learningGoal language skillLevel phases isActive createdAt updatedAt',
+      'userId title description learningGoal language skillLevel phases isActive status publishedAt createdAt updatedAt',
   });
 
   const items = docs.map((doc) => {
     const topics = (doc.phases || []).flatMap((phase) => phase.topics || []);
     return {
       ...doc,
+      status: doc.status === 'draft' ? 'draft' : 'published',
+      publishedAt: doc.publishedAt || null,
       phaseCount: (doc.phases || []).length,
       topicCount: topics.length,
       completedTopics: topics.filter((topic) => topic.completed).length,
@@ -194,7 +328,7 @@ export async function getRoadmapRecord(id) {
   const topics = roadmap.phases.flatMap((phase) => phase.topics || []);
 
   return {
-    record: roadmap.toJSON(),
+    record: serializeRoadmap(roadmap),
     user: safeUser(owner),
     related: {
       progress: progressSummary(progress),
@@ -203,6 +337,168 @@ export async function getRoadmapRecord(id) {
       phaseCount: roadmap.phases.length,
     },
   };
+}
+
+export async function createRoadmapRecord(actor, payload, req) {
+  assertManageAccess(actor);
+
+  const owner = await findOwner(payload.ownerId);
+  if (!owner) throw new ApiError(404, 'Learner not found.', 'USER_NOT_FOUND');
+  assertDemoContentManageable(owner);
+
+  const status = payload.status === 'published' ? 'published' : 'draft';
+  const roadmap = await Roadmap.create({
+    userId: owner._id,
+    title: payload.title,
+    description: payload.description,
+    learningGoal: payload.learningGoal,
+    language: payload.language,
+    skillLevel: payload.skillLevel,
+    phases: cleanRoadmapPhases(payload.phases),
+    status,
+    isActive: status === 'published',
+    publishedAt: status === 'published' ? new Date() : null,
+  });
+
+  let archivedOthers = 0;
+  if (status === 'published') {
+    const result = await Roadmap.updateMany(
+      { userId: owner._id, _id: { $ne: roadmap._id }, isActive: true },
+      { $set: { isActive: false } }
+    );
+    archivedOthers = result.modifiedCount;
+  }
+
+  const topics = roadmap.phases.flatMap((phase) => phase.topics || []);
+  await recordAudit(
+    actor,
+    'roadmap.created',
+    owner,
+    {
+      roadmapId: roadmap._id.toString(),
+      title: roadmap.title,
+      status,
+      phases: roadmap.phases.length,
+      topics: topics.length,
+      archivedOthers,
+    },
+    req
+  );
+
+  return {
+    ...(await getRoadmapRecord(roadmap._id)),
+    changed: true,
+  };
+}
+
+export async function updateRoadmapRecord(actor, id, payload, req) {
+  assertManageAccess(actor);
+
+  const roadmap = await Roadmap.findById(id);
+  if (!roadmap) {
+    throw new ApiError(404, 'Roadmap not found.', 'ROADMAP_NOT_FOUND');
+  }
+
+  const owner = await findOwner(roadmap.userId);
+  assertDemoContentManageable(owner);
+
+  const previousTopicIds = new Set(
+    roadmap.phases.flatMap((phase) =>
+      (phase.topics || []).map((topic) => topic._id.toString())
+    )
+  );
+  const nextTopicIds = new Set(
+    payload.phases
+      .flatMap((phase) => phase.topics)
+      .map((topic) => topic._id)
+      .filter(Boolean)
+  );
+  const removedTopics = [...previousTopicIds].filter(
+    (topicId) => !nextTopicIds.has(topicId)
+  ).length;
+
+  roadmap.title = payload.title;
+  roadmap.description = payload.description;
+  roadmap.learningGoal = payload.learningGoal;
+  roadmap.language = payload.language;
+  roadmap.skillLevel = payload.skillLevel;
+  roadmap.phases = cleanRoadmapPhases(payload.phases, roadmap.phases);
+  await roadmap.save();
+
+  const sync = await syncProgressAfterRoadmapEdit(roadmap);
+  const topics = roadmap.phases.flatMap((phase) => phase.topics || []);
+
+  await recordAudit(
+    actor,
+    'roadmap.updated',
+    owner,
+    {
+      roadmapId: roadmap._id.toString(),
+      title: roadmap.title,
+      status: roadmapStatus(roadmap),
+      phases: roadmap.phases.length,
+      topics: topics.length,
+      removedTopics,
+      ...sync,
+    },
+    req
+  );
+
+  return {
+    ...(await getRoadmapRecord(roadmap._id)),
+    changed: true,
+  };
+}
+
+export async function setRoadmapStatus(actor, id, status, req) {
+  assertManageAccess(actor);
+
+  const roadmap = await Roadmap.findById(id);
+  if (!roadmap) {
+    throw new ApiError(404, 'Roadmap not found.', 'ROADMAP_NOT_FOUND');
+  }
+
+  const owner = await findOwner(roadmap.userId);
+  assertDemoContentManageable(owner);
+
+  const previousStatus = roadmapStatus(roadmap);
+  if (previousStatus === status) {
+    return { record: serializeRoadmap(roadmap), changed: false };
+  }
+
+  let archivedOthers = 0;
+  if (status === 'published') {
+    const result = await Roadmap.updateMany(
+      { userId: roadmap.userId, _id: { $ne: roadmap._id }, isActive: true },
+      { $set: { isActive: false } }
+    );
+    archivedOthers = result.modifiedCount;
+    roadmap.status = 'published';
+    roadmap.isActive = true;
+    roadmap.publishedAt = new Date();
+  } else {
+    roadmap.status = 'draft';
+    roadmap.isActive = false;
+    roadmap.publishedAt = null;
+  }
+
+  await roadmap.save();
+
+  await recordAudit(
+    actor,
+    status === 'published' ? 'roadmap.published' : 'roadmap.drafted',
+    owner,
+    {
+      roadmapId: roadmap._id.toString(),
+      title: roadmap.title,
+      from: previousStatus,
+      to: status,
+      archivedOthers,
+    },
+    req
+  );
+
+  return { record: serializeRoadmap(roadmap), changed: true };
 }
 
 export async function setRoadmapActive(actor, id, isActive, req) {
@@ -216,8 +512,16 @@ export async function setRoadmapActive(actor, id, isActive, req) {
   const owner = await findOwner(roadmap.userId);
   assertDemoContentManageable(owner);
 
+  if (isActive && roadmapStatus(roadmap) === 'draft') {
+    throw new ApiError(
+      409,
+      'Publish this roadmap before activating it.',
+      'ROADMAP_IS_DRAFT'
+    );
+  }
+
   if (roadmap.isActive === isActive) {
-    return { record: roadmap.toJSON(), changed: false };
+    return { record: serializeRoadmap(roadmap), changed: false };
   }
 
   let archivedOthers = 0;
@@ -239,12 +543,13 @@ export async function setRoadmapActive(actor, id, isActive, req) {
     {
       roadmapId: roadmap._id.toString(),
       title: roadmap.title,
+      status: roadmapStatus(roadmap),
       archivedOthers,
     },
     req
   );
 
-  return { record: roadmap.toJSON(), changed: true };
+  return { record: serializeRoadmap(roadmap), changed: true };
 }
 
 export async function deleteRoadmap(actor, id, req) {

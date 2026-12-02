@@ -47,6 +47,43 @@ async function promoteToAdmin(superadminToken, userId) {
   assert.equal(response.status, 200);
 }
 
+function adminRoadmapPayload(overrides = {}) {
+  return {
+    title: 'Admin React Launchpad',
+    description:
+      'A handcrafted React path that covers components, state, routing and a portfolio deployment.',
+    learningGoal: 'Ship a React portfolio project',
+    language: 'React.js',
+    skillLevel: 'beginner',
+    phases: [
+      {
+        title: 'React foundations',
+        description: 'Learn how components, props and state fit together.',
+        estimatedHours: 6,
+        topics: [
+          {
+            title: 'Components and props',
+            explanation:
+              'Components are reusable UI building blocks and props pass data into them.',
+            estimatedMinutes: 40,
+            exercises: ['Build a reusable card component'],
+            miniProject: 'Create a profile card',
+          },
+          {
+            title: 'State and events',
+            explanation:
+              'State stores values that change over time and events trigger updates.',
+            estimatedMinutes: 45,
+            exercises: ['Build a counter'],
+            miniProject: '',
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
 async function createOwnerContent(email = 'owner@example.com') {
   const owner = await registerUser(app, { email });
   const roadmap = await createRoadmapFixture(owner.user._id);
@@ -170,6 +207,18 @@ test('administrators can inspect every data model while regular users cannot', a
   assert.equal(adminDelete.status, 403);
   assert.equal(adminDelete.body.code, 'PERMISSION_DENIED');
 
+  const adminCreate = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(adminUser.token))
+    .send({ ...adminRoadmapPayload(), ownerId: content.owner.user._id });
+  assert.equal(adminCreate.status, 403);
+
+  const adminStatus = await request(app)
+    .patch(`/api/admin/data/roadmaps/${content.roadmap._id}/status`)
+    .set(authHeader(adminUser.token))
+    .send({ status: 'draft' });
+  assert.equal(adminStatus.status, 403);
+
   const regularChecks = await Promise.all(
     listChecks.map(([endpoint]) =>
       request(app).get(`/api/admin/data/${endpoint}`).set(authHeader(content.owner.token))
@@ -235,6 +284,200 @@ test('roadmap archive, activation and deletion keep learner data consistent', as
   assert.ok(actions.includes('roadmap.archived'));
   assert.ok(actions.includes('roadmap.activated'));
   assert.ok(actions.includes('roadmap.deleted'));
+});
+
+test('superadmins create, edit, publish and draft roadmaps', async () => {
+  const superadmin = await loginSuperadmin();
+  const owner = await registerUser(app, { email: 'roadmap-author@example.com' });
+
+  const create = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      ownerId: owner.user._id,
+      status: 'draft',
+    });
+  assert.equal(create.status, 201);
+  assert.equal(create.body.record.status, 'draft');
+  assert.equal(create.body.record.isActive, false);
+  assert.equal(create.body.record.publishedAt, null);
+  assert.equal(create.body.user.email, 'roadmap-author@example.com');
+
+  const roadmapId = create.body.record._id;
+  const firstTopic = create.body.record.phases[0].topics[0];
+  const secondTopic = create.body.record.phases[0].topics[1];
+
+  const hiddenDraft = await request(app)
+    .get('/api/roadmap')
+    .set(authHeader(owner.token));
+  assert.equal(hiddenDraft.status, 200);
+  assert.equal(hiddenDraft.body.roadmap, null);
+
+  const hiddenSummary = await request(app)
+    .get('/api/progress/summary')
+    .set(authHeader(owner.token));
+  assert.equal(hiddenSummary.status, 200);
+  assert.equal(hiddenSummary.body.roadmap.id, null);
+
+  const activateDraft = await request(app)
+    .patch(`/api/admin/data/roadmaps/${roadmapId}/active`)
+    .set(authHeader(superadmin.body.token))
+    .send({ isActive: true });
+  assert.equal(activateDraft.status, 409);
+  assert.equal(activateDraft.body.code, 'ROADMAP_IS_DRAFT');
+
+  const publish = await request(app)
+    .patch(`/api/admin/data/roadmaps/${roadmapId}/status`)
+    .set(authHeader(superadmin.body.token))
+    .send({ status: 'published' });
+  assert.equal(publish.status, 200);
+  assert.equal(publish.body.record.status, 'published');
+  assert.equal(publish.body.record.isActive, true);
+  assert.ok(publish.body.record.publishedAt);
+
+  const visible = await request(app)
+    .get('/api/roadmap')
+    .set(authHeader(owner.token));
+  assert.equal(visible.status, 200);
+  assert.equal(visible.body.roadmap.title, 'Admin React Launchpad');
+
+  for (const topicId of [firstTopic._id, secondTopic._id]) {
+    const completed = await request(app)
+      .patch(`/api/roadmap/topics/${topicId}`)
+      .set(authHeader(owner.token))
+      .send({ completed: true });
+    assert.equal(completed.status, 200);
+  }
+
+  const beforeEdit = await Progress.findOne({ userId: owner.user._id });
+  assert.equal(beforeEdit.completedTopics.length, 2);
+
+  const editedPayload = {
+    title: 'Admin React Launchpad v2',
+    description:
+      'An updated handcrafted React path with composition, routing and a portfolio deployment.',
+    learningGoal: 'Ship a polished React portfolio project',
+    language: 'React.js',
+    skillLevel: 'beginner',
+    phases: [
+      {
+        title: 'React foundations, revised',
+        description: 'Learn component composition and client-side routing.',
+        estimatedHours: 7,
+        topics: [
+          {
+            _id: firstTopic._id,
+            title: 'Components, props and composition',
+            explanation:
+              'Components are reusable UI building blocks and composition keeps them flexible.',
+            estimatedMinutes: 55,
+            exercises: ['Build a composed card component'],
+            miniProject: 'Create a profile card with reusable sections',
+          },
+          {
+            title: 'Client-side routing',
+            explanation:
+              'Client-side routing lets a single-page app switch views without a full reload.',
+            estimatedMinutes: 35,
+            exercises: ['Add two routes'],
+            miniProject: '',
+          },
+        ],
+      },
+    ],
+  };
+
+  const edit = await request(app)
+    .patch(`/api/admin/data/roadmaps/${roadmapId}`)
+    .set(authHeader(superadmin.body.token))
+    .send(editedPayload);
+  assert.equal(edit.status, 200);
+  assert.equal(edit.body.record.title, 'Admin React Launchpad v2');
+  assert.equal(edit.body.record.phases[0].title, 'React foundations, revised');
+  assert.equal(edit.body.record.phases[0].topics.length, 2);
+  assert.ok(
+    !edit.body.record.phases[0].topics.some(
+      (topic) => topic.title === 'State and events'
+    )
+  );
+
+  const afterEdit = await Progress.findOne({ userId: owner.user._id });
+  assert.equal(afterEdit.completedTopics.length, 1);
+  assert.equal(
+    afterEdit.completedTopics[0].title,
+    'Components, props and composition'
+  );
+  assert.equal(afterEdit.completedTopics[0].phaseTitle, 'React foundations, revised');
+  assert.equal(afterEdit.completedTopics[0].estimatedMinutes, 55);
+  assert.ok(
+    !afterEdit.completedTopics.some(
+      (topic) => topic.topicId.toString() === secondTopic._id
+    )
+  );
+
+  const second = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload({ title: 'Admin Python Starter', language: 'Python' }),
+      ownerId: owner.user._id,
+      status: 'published',
+    });
+  assert.equal(second.status, 201);
+  assert.equal(second.body.record.status, 'published');
+  assert.equal(second.body.record.isActive, true);
+  assert.equal((await Roadmap.findById(roadmapId)).isActive, false);
+
+  const draft = await request(app)
+    .patch(`/api/admin/data/roadmaps/${roadmapId}/status`)
+    .set(authHeader(superadmin.body.token))
+    .send({ status: 'draft' });
+  assert.equal(draft.status, 200);
+  assert.equal(draft.body.record.status, 'draft');
+  assert.equal(draft.body.record.isActive, false);
+  assert.equal(draft.body.record.publishedAt, null);
+
+  const draftList = await request(app)
+    .get('/api/admin/data/roadmaps')
+    .query({ status: 'draft' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(draftList.status, 200);
+  assert.deepEqual(
+    draftList.body.items.map((item) => item._id),
+    [roadmapId]
+  );
+
+  const publishedList = await request(app)
+    .get('/api/admin/data/roadmaps')
+    .query({ status: 'published' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(publishedList.status, 200);
+  assert.deepEqual(
+    publishedList.body.items.map((item) => item._id),
+    [second.body.record._id]
+  );
+
+  const draftSecond = await request(app)
+    .patch(`/api/admin/data/roadmaps/${second.body.record._id}/status`)
+    .set(authHeader(superadmin.body.token))
+    .send({ status: 'draft' });
+  assert.equal(draftSecond.status, 200);
+
+  const noVisibleRoadmap = await request(app)
+    .get('/api/roadmap')
+    .set(authHeader(owner.token));
+  assert.equal(noVisibleRoadmap.status, 200);
+  assert.equal(noVisibleRoadmap.body.roadmap, null);
+
+  const audit = await request(app)
+    .get('/api/admin/audit-logs')
+    .set(authHeader(superadmin.body.token));
+  const actions = audit.body.logs.map((log) => log.action);
+  assert.ok(actions.includes('roadmap.created'));
+  assert.ok(actions.includes('roadmap.updated'));
+  assert.ok(actions.includes('roadmap.published'));
+  assert.ok(actions.includes('roadmap.drafted'));
 });
 
 test('resetting progress clears completions and roadmap topic flags', async () => {
@@ -374,6 +617,24 @@ test('built-in demo content can be inspected but never changed', async () => {
   assert.equal(reset.status, 409);
   assert.equal(reset.body.code, 'DEMO_CONTENT_PROTECTED');
 
+  const createForDemo = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      ownerId: demoLogin.body.user._id,
+      status: 'draft',
+    });
+  assert.equal(createForDemo.status, 409);
+  assert.equal(createForDemo.body.code, 'DEMO_CONTENT_PROTECTED');
+
+  const draftDemo = await request(app)
+    .patch(`/api/admin/data/roadmaps/${demoRoadmap._id}/status`)
+    .set(authHeader(superadmin.body.token))
+    .send({ status: 'draft' });
+  assert.equal(draftDemo.status, 409);
+  assert.equal(draftDemo.body.code, 'DEMO_CONTENT_PROTECTED');
+
   assert.ok(await Roadmap.findById(demoRoadmap._id));
   assert.ok(await Progress.findById(demoProgress._id));
 });
@@ -434,6 +695,37 @@ test('content search, filters and validation are enforced', async () => {
     .get('/api/admin/data/chats/not-an-id')
     .set(authHeader(superadmin.body.token));
   assert.equal(badId.status, 422);
+
+  const badRoadmap = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ownerId: alice.user._id,
+      title: 'x',
+      description: 'too short',
+      phases: [],
+    });
+  assert.equal(badRoadmap.status, 422);
+
+  const unknownTopic = await request(app)
+    .patch(`/api/admin/data/roadmaps/${(await Roadmap.findOne({ userId: alice.user._id }))._id}`)
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      phases: [
+        {
+          ...adminRoadmapPayload().phases[0],
+          topics: [
+            {
+              ...adminRoadmapPayload().phases[0].topics[0],
+              _id: '64b000000000000000000000',
+            },
+          ],
+        },
+      ],
+    });
+  assert.equal(unknownTopic.status, 409);
+  assert.equal(unknownTopic.body.code, 'ROADMAP_STRUCTURE_CHANGED');
 });
 
 test('deleting an account still removes all managed records', async () => {
