@@ -18,6 +18,7 @@ const Mentor = lazy(() => import('./pages/Mentor.jsx'));
 const Debugger = lazy(() => import('./pages/Debugger.jsx'));
 const Practice = lazy(() => import('./pages/Practice.jsx'));
 const Projects = lazy(() => import('./pages/Projects.jsx'));
+const Billing = lazy(() => import('./pages/Billing.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="/debugger" element={<Debugger />} />
             <Route path="/practice" element={<Practice />} />
             <Route path="/projects" element={<Projects />} />
+            <Route path="/billing" element={<Billing />} />
             <Route path="/settings" element={<Settings />} />
             <Route
               path="/admin"

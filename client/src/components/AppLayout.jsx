@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { Menu, Sparkles, X } from 'lucide-react';
+import { Coins, Menu, Sparkles, X } from 'lucide-react';
 import Sidebar from './Sidebar.jsx';
 import { adminNavigation, navigation } from '../lib/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useBilling } from '../context/BillingContext.jsx';
+import { formatTokens } from '../lib/billing.js';
 import { cn, initials } from '../lib/utils.js';
 
 export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
   const { user } = useAuth();
+  const { summary } = useBilling();
 
   const current = [...navigation, ...adminNavigation].find((item) =>
     location.pathname.startsWith(item.to)
@@ -72,6 +75,15 @@ export default function AppLayout() {
                 Your coding journey, guided by AI.
               </p>
             </div>
+
+            <Link
+              to="/billing"
+              className="hidden items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-xs font-semibold text-amber-800 shadow-sm transition hover:border-amber-300 hover:bg-amber-100 sm:inline-flex"
+              title="AI token balance"
+            >
+              <Coins className="h-3.5 w-3.5" />
+              {summary ? `${formatTokens(summary.subscription?.tokenBalance || 0)} tokens` : 'Billing'}
+            </Link>
 
             <Link
               to="/mentor"

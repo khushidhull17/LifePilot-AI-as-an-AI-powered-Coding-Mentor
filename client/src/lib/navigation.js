@@ -5,6 +5,7 @@ import {
   Bug,
   Trophy,
   FolderKanban,
+  CreditCard,
   Settings,
   ShieldCheck,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ export const navigation = [
   { label: 'Code Debugger', to: '/debugger', icon: Bug },
   { label: 'Practice Zone', to: '/practice', icon: Trophy },
   { label: 'Projects', to: '/projects', icon: FolderKanban },
+  { label: 'Billing & tokens', to: '/billing', icon: CreditCard },
   { label: 'Settings', to: '/settings', icon: Settings },
 ];
 

@@ -24,7 +24,17 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const balance = response.headers?.['x-token-balance'];
+    if (balance !== undefined && typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('lifepilot:token-balance', {
+          detail: { balance: Number(balance) },
+        })
+      );
+    }
+    return response;
+  },
   (error) => {
     const code = error.response?.data?.code;
     if ((error.response?.status === 401 || code === 'ACCOUNT_SUSPENDED') && getToken()) {

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
+  CreditCard,
   KeyRound,
   Loader2,
   LogOut,
@@ -16,9 +17,11 @@ import {
 import PageHeader from '../components/PageHeader.jsx';
 import SetupNotice from '../components/SetupNotice.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useBilling } from '../context/BillingContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { api, errorMessage } from '../lib/api.js';
 import { formatDate, minutesLabel } from '../lib/utils.js';
+import { formatTokens } from '../lib/billing.js';
 import { levelLabels } from '../lib/navigation.js';
 
 const languages = [
@@ -33,8 +36,10 @@ const languages = [
 
 export default function Settings() {
   const { user, updateUser, logout } = useAuth();
+  const { summary } = useBilling();
   const { addToast } = useToast();
   const navigate = useNavigate();
+  const subscription = summary?.subscription;
 
   const [profile, setProfile] = useState({
     name: user?.name || '',
@@ -345,9 +350,30 @@ export default function Settings() {
             </div>
 
             <div className="mt-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
                 <span className="text-ink-muted">Plan</span>
-                <span className="font-semibold text-ink">Free student account</span>
+                <span className="text-right font-semibold text-ink">
+                  {subscription?.plan?.name || 'Starter'}
+                  {subscription?.status && subscription.status !== 'active' ? (
+                    <span className="ml-1 font-medium capitalize text-rose-600">
+                      ({subscription.status.replace('_', ' ')})
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
+                <span className="text-ink-muted">AI tokens</span>
+                <span className="font-semibold text-ink">
+                  {subscription ? formatTokens(subscription.tokenBalance) : '—'} available
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
+                <span className="text-ink-muted">
+                  {subscription?.cancelAtPeriodEnd ? 'Access ends' : 'Renews'}
+                </span>
+                <span className="font-semibold text-ink">
+                  {formatDate(subscription?.currentPeriodEnd, { year: 'numeric' }) || '—'}
+                </span>
               </div>
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
                 <span className="text-ink-muted">AI status</span>
@@ -372,6 +398,11 @@ export default function Settings() {
                 <span className="font-semibold text-ink capitalize">{health?.database || 'Checking...'}</span>
               </div>
             </div>
+
+            <Link to="/billing" className="btn-secondary mt-4 w-full">
+              <CreditCard className="h-4 w-4" />
+              Manage billing & tokens
+            </Link>
 
             {health && !health.aiConfigured ? (
               <div className="mt-4">

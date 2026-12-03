@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import ScrollToTop from './components/ScrollToTop.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
+import { BillingProvider } from './context/BillingContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import './index.css';
 
@@ -11,10 +12,12 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <ToastProvider>
-          <ScrollToTop />
-          <App />
-        </ToastProvider>
+        <BillingProvider>
+          <ToastProvider>
+            <ScrollToTop />
+            <App />
+          </ToastProvider>
+        </BillingProvider>
       </AuthProvider>
     </BrowserRouter>
   </React.StrictMode>

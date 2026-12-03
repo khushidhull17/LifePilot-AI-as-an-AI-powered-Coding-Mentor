@@ -1,12 +1,15 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LogOut, Sparkles } from 'lucide-react';
+import { Coins, LogOut, Sparkles } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { adminNavigation, navigation, levelLabels, roleLabels } from '../lib/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useBilling } from '../context/BillingContext.jsx';
 import { cn, initials } from '../lib/utils.js';
+import { formatTokens } from '../lib/billing.js';
 
 export default function Sidebar({ onNavigate }) {
   const { user, logout } = useAuth();
+  const { summary, loading: billingLoading } = useBilling();
   const navigate = useNavigate();
 
   const adminItems = adminNavigation.filter((item) =>
@@ -16,6 +19,10 @@ export default function Sidebar({ onNavigate }) {
     user?.role && user.role !== 'user'
       ? roleLabels[user.role]
       : levelLabels[user?.skillLevel] || 'Learner';
+  const subscription = summary?.subscription;
+  const balance = subscription?.tokenBalance;
+  const allowance = Math.max(subscription?.plan?.tokens || 1, 1);
+  const percentLeft = Math.min(100, Math.round(((balance || 0) / allowance) * 100));
 
   const handleLogout = () => {
     logout();
@@ -68,7 +75,35 @@ export default function Sidebar({ onNavigate }) {
           </div>
         ) : null}
 
-        <div className="mt-7 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 via-violet-600 to-ocean-600 p-4 text-white shadow-lg shadow-brand-600/20">
+        <div className="mt-7 overflow-hidden rounded-2xl border border-brand-100 bg-brand-50/60 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-brand-700">
+              <Coins className="h-3.5 w-3.5" />
+              AI tokens
+            </span>
+            <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-brand-700 shadow-sm">
+              {billingLoading && !summary ? '…' : formatTokens(balance || 0)}
+            </span>
+          </div>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-brand-500 to-ocean-500 transition-all"
+              style={{ width: `${percentLeft}%` }}
+            />
+          </div>
+          <p className="mt-2 truncate text-[11px] font-medium text-ink-muted">
+            {subscription?.plan?.name || 'Free plan'} · {subscription?.status === 'expired' ? 'inactive' : 'active'}
+          </p>
+          <NavLink
+            to="/billing"
+            onClick={onNavigate}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100"
+          >
+            View billing
+          </NavLink>
+        </div>
+
+        <div className="mt-4 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 via-violet-600 to-ocean-600 p-4 text-white shadow-lg shadow-brand-600/20">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/70">
             <Sparkles className="h-3.5 w-3.5" />
             AI mentor

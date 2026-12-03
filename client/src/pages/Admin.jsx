@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   Crown,
   Database,
   FileClock,
@@ -29,6 +30,7 @@ import StatCard from '../components/StatCard.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Spinner from '../components/Spinner.jsx';
+import AdminBillingManager from '../components/admin/AdminBillingManager.jsx';
 import AdminDataManager from '../components/admin/AdminDataManager.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -72,6 +74,12 @@ const auditActionLabels = {
   'chat.deleted': 'Chat deleted',
   'project.deleted': 'Projects deleted',
   'agent_run.deleted': 'Agent run deleted',
+  'billing.plan_created': 'Billing plan created',
+  'billing.plan_updated': 'Billing plan updated',
+  'billing.plan_archived': 'Billing plan archived',
+  'billing.subscription_assigned': 'Subscription assigned',
+  'billing.subscription_cancelled': 'Subscription cancelled',
+  'billing.tokens_adjusted': 'Tokens adjusted',
 };
 
 function auditDetailText(log) {
@@ -112,6 +120,22 @@ function auditDetailText(log) {
       return log.details?.projects?.join(', ') || 'Project ideas deleted';
     case 'agent_run.deleted':
       return (log.details?.input || 'Agent run deleted').slice(0, 90);
+    case 'billing.plan_created':
+    case 'billing.plan_updated':
+    case 'billing.plan_archived':
+      return `${log.details?.plan || 'Plan'}${log.details?.slug ? ` · ${log.details.slug}` : ''}`;
+    case 'billing.subscription_assigned':
+      return `${log.details?.plan || 'Plan assigned'}${
+        log.details?.tokensGranted ? ` · +${log.details.tokensGranted} tokens` : ''
+      }`;
+    case 'billing.subscription_cancelled':
+      return `${log.details?.plan || 'Subscription'}${
+        log.details?.provider ? ` · ${log.details.provider}` : ''
+      }`;
+    case 'billing.tokens_adjusted':
+      return `${log.details?.amount > 0 ? '+' : ''}${log.details?.amount ?? 0} tokens${
+        log.details?.reason ? ` · ${log.details.reason}` : ''
+      }`;
     default:
       return '—';
   }
@@ -255,11 +279,14 @@ export default function Admin() {
   const canReadData = permissions.includes('data:read');
   const canManageData = permissions.includes('data:manage');
   const canReadAudit = permissions.includes('audit:read');
+  const canReadBilling = permissions.includes('billing:read');
+  const canManageBilling = permissions.includes('billing:manage');
   const canManageAnything =
-    canManageRoles || canManageStatus || canDelete || canManageData;
+    canManageRoles || canManageStatus || canDelete || canManageData || canManageBilling;
 
   const [activeTab, setActiveTab] = useState('overview');
   const [refreshing, setRefreshing] = useState(false);
+  const [billingRefreshSignal, setBillingRefreshSignal] = useState(0);
 
   const [overview, setOverview] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -353,6 +380,9 @@ export default function Admin() {
         loadUsers(true),
         activeTab === 'audit' && canReadAudit ? loadAudit(auditPage, true) : Promise.resolve(),
       ]);
+      if (activeTab === 'billing' && canReadBilling) {
+        setBillingRefreshSignal((value) => value + 1);
+      }
     } finally {
       setRefreshing(false);
     }
@@ -428,6 +458,7 @@ export default function Admin() {
   const tabs = [
     { id: 'overview', label: 'Overview', icon: Activity },
     { id: 'users', label: 'Users', icon: Users },
+    ...(canReadBilling ? [{ id: 'billing', label: 'Billing', icon: CreditCard }] : []),
     ...(canReadData ? [{ id: 'data', label: 'Data manager', icon: Database }] : []),
     ...(canReadAudit ? [{ id: 'audit', label: 'Audit log', icon: FileClock }] : []),
     { id: 'access', label: 'Access rules', icon: ShieldCheck },
@@ -982,6 +1013,13 @@ export default function Admin() {
             </div>
           )}
         </div>
+      ) : null}
+
+      {activeTab === 'billing' && canReadBilling ? (
+        <AdminBillingManager
+          canManage={canManageBilling}
+          refreshSignal={billingRefreshSignal}
+        />
       ) : null}
 
       {activeTab === 'data' ? (

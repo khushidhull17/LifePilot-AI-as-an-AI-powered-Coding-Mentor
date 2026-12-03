@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -7,13 +8,16 @@ import {
   Check,
   ChevronRight,
   Code2,
+  Coins,
   Compass,
+  CreditCard,
   Flame,
   FolderKanban,
   Map,
   MessageSquare,
   Play,
   Rocket,
+  ShieldCheck,
   Sparkles,
   Target,
   Trophy,
@@ -22,6 +26,8 @@ import {
 } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { api } from '../lib/api.js';
+import { formatMoney, formatTokens, intervalSuffix, isFreePlan } from '../lib/billing.js';
 
 const features = [
   {
@@ -208,6 +214,40 @@ function DashboardPreview() {
 export default function Landing() {
   const { user } = useAuth();
   const primaryLink = user ? '/dashboard' : '/register';
+  const billingLink = user ? '/billing' : '/register';
+  const [catalog, setCatalog] = useState(null);
+  const [catalogError, setCatalogError] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+
+    api
+      .get('/billing/plans')
+      .then(({ data }) => {
+        if (alive) setCatalog(data);
+      })
+      .catch(() => {
+        if (alive) setCatalogError(true);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const subscriptionPlans = (catalog?.plans || []).filter(
+    (plan) => plan.kind === 'subscription'
+  );
+  const tokenPacks = (catalog?.plans || []).filter((plan) => plan.kind === 'token_pack');
+  const gateways = catalog?.gateways || {};
+  const gatewayLabel =
+    gateways.razorpay && gateways.stripe
+      ? 'Razorpay or Stripe'
+      : gateways.razorpay
+        ? 'Razorpay'
+        : gateways.stripe
+          ? 'Stripe'
+          : '';
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-white">
@@ -217,6 +257,7 @@ export default function Landing() {
           <nav className="hidden items-center gap-7 text-sm font-medium text-ink-muted md:flex">
             <a href="#features" className="transition hover:text-brand-700">Features</a>
             <a href="#how-it-works" className="transition hover:text-brand-700">How it works</a>
+            <a href="#pricing" className="transition hover:text-brand-700">Pricing</a>
             <a href="#agent" className="transition hover:text-brand-700">AI agent</a>
           </nav>
           <div className="flex items-center gap-2">
@@ -365,6 +406,214 @@ export default function Landing() {
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="pricing" className="border-y border-slate-100 bg-[#fafbff] py-20">
+        <div className="section-shell">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="eyebrow">
+              <CreditCard className="h-3.5 w-3.5" />
+              Simple, honest pricing
+            </p>
+            <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+              Start free. Upgrade when you are ready to build faster.
+            </h2>
+            <p className="mt-4 text-base leading-relaxed text-ink-muted">
+              Every AI action has a clear token cost. No surprise deductions, and failed AI requests
+              are refunded automatically.
+            </p>
+          </div>
+
+          {catalogError ? (
+            <div className="mx-auto mt-10 max-w-xl rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-center text-sm text-amber-800">
+              Plans are being updated right now. You can still create a free account and start
+              learning.
+            </div>
+          ) : !catalog ? (
+            <div className="mt-12 grid gap-5 lg:grid-cols-3">
+              {[0, 1, 2].map((item) => (
+                <div key={item} className="skeleton h-[28rem] rounded-3xl" />
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="mt-12 grid items-stretch gap-5 lg:grid-cols-3">
+                {subscriptionPlans.map((plan) => {
+                  const free = isFreePlan(plan);
+                  const effectiveMonthly =
+                    plan.interval === 'annual' ? Math.round(plan.price / 12) : null;
+
+                  return (
+                    <div
+                      key={plan._id}
+                      className={`relative flex flex-col rounded-3xl border bg-white p-6 shadow-soft ${
+                        plan.highlight
+                          ? 'border-brand-300 ring-2 ring-brand-500/15'
+                          : 'border-slate-200/80'
+                      }`}
+                    >
+                      {plan.highlight ? (
+                        <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-brand-600 to-ocean-600 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-white shadow-md">
+                          Most popular
+                        </span>
+                      ) : null}
+
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h3 className="font-display text-lg font-bold text-ink">{plan.name}</h3>
+                          <p className="mt-1 text-xs font-semibold text-brand-600">
+                            {free
+                              ? 'Free forever'
+                              : plan.interval === 'annual'
+                                ? 'Best value for a full year'
+                                : 'Cancel any time'}
+                          </p>
+                        </div>
+                        <span
+                          className={`grid h-10 w-10 place-items-center rounded-2xl ${
+                            plan.highlight
+                              ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/25'
+                              : 'bg-brand-50 text-brand-600'
+                          }`}
+                        >
+                          <Coins className="h-5 w-5" />
+                        </span>
+                      </div>
+
+                      <div className="mt-6 flex items-end gap-1.5">
+                        <span className="font-display text-4xl font-extrabold tracking-tight text-ink">
+                          {free ? 'Free' : formatMoney(plan.price, plan.currency)}
+                        </span>
+                        {!free ? (
+                          <span className="pb-1 text-xs font-medium text-ink-muted">
+                            {intervalSuffix[plan.interval]}
+                          </span>
+                        ) : null}
+                      </div>
+                      {effectiveMonthly ? (
+                        <p className="mt-1 text-[11px] font-medium text-ink-muted">
+                          About {formatMoney(effectiveMonthly, plan.currency)} per month
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-[11px] font-medium text-ink-muted">
+                          {free ? 'No card needed' : 'Billed securely through the server'}
+                        </p>
+                      )}
+
+                      <div className="mt-5 rounded-2xl bg-brand-50/70 px-4 py-3">
+                        <p className="text-sm font-bold text-brand-800">
+                          {formatTokens(plan.tokens)} AI tokens
+                          {plan.interval === 'monthly' && !free ? ' every month' : ''}
+                          {plan.interval === 'annual' ? ' every year' : ''}
+                        </p>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-brand-700/70">
+                          {free
+                            ? 'A fresh allowance each month'
+                            : plan.interval === 'annual'
+                              ? 'The full year is added when your plan activates'
+                              : 'Added when your plan activates'}
+                        </p>
+                      </div>
+
+                      <ul className="mt-5 flex-1 space-y-2.5">
+                        {plan.features.map((feature) => (
+                          <li
+                            key={feature}
+                            className="flex items-start gap-2 text-sm leading-relaxed text-ink-muted"
+                          >
+                            <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-600">
+                              <Check className="h-2.5 w-2.5" />
+                            </span>
+                            {feature}
+                          </li>
+                        ))}
+                      </ul>
+
+                      <Link
+                        to={billingLink}
+                        className={`mt-6 w-full ${
+                          plan.highlight ? 'btn-primary' : 'btn-secondary'
+                        }`}
+                      >
+                        {free ? 'Start for free' : user ? 'Choose this plan' : 'Get started'}
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {tokenPacks.length ? (
+                <div className="mt-6 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-soft">
+                  <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="max-w-xl">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-400">
+                        <Zap className="h-3.5 w-3.5 text-amber-500" />
+                        Need a quick top-up?
+                      </div>
+                      <h3 className="mt-2 font-display text-xl font-bold text-ink">
+                        One-time token packs that never expire
+                      </h3>
+                      <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
+                        Busy week before a project deadline? Add tokens without changing your plan.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      {tokenPacks.map((pack) => (
+                        <div
+                          key={pack._id}
+                          className="flex items-center justify-between gap-5 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3"
+                        >
+                          <div>
+                            <p className="text-sm font-bold text-ink">
+                              {formatTokens(pack.tokens)} tokens
+                            </p>
+                            <p className="text-[11px] font-medium text-ink-muted">
+                              {pack.name} · one-time
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-sm font-bold text-ink">
+                              {formatMoney(pack.price, pack.currency)}
+                            </p>
+                            <Link
+                              to={billingLink}
+                              className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
+                            >
+                              Buy pack →
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="mt-6 flex flex-col items-center justify-between gap-4 rounded-2xl border border-slate-200/70 bg-white/70 px-5 py-4 text-center sm:flex-row sm:text-left">
+                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] font-medium text-ink-muted">
+                  {(catalog.tokenActions || []).map((action) => (
+                    <span
+                      key={action.key}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-slate-100/80 px-2.5 py-1"
+                    >
+                      {action.label}
+                      <span className="font-bold text-ink">{action.cost}</span>
+                      <span className="text-slate-400">token{action.cost === 1 ? '' : 's'}</span>
+                    </span>
+                  ))}
+                </div>
+                <p className="inline-flex items-center gap-2 text-[11px] font-semibold text-emerald-700">
+                  <ShieldCheck className="h-4 w-4" />
+                  {gatewayLabel
+                    ? `Secure checkout with ${gatewayLabel}`
+                    : 'Secure payments, no card stored on our servers'}
+                </p>
+              </div>
+            </>
+          )}
         </div>
       </section>
 
