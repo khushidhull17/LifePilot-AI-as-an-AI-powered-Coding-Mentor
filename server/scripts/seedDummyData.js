@@ -5,9 +5,14 @@ import { AgentRun } from '../models/AgentRun.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { Chat } from '../models/Chat.js';
 import { Progress } from '../models/Progress.js';
+import { Payment } from '../models/Payment.js';
+import { Plan } from '../models/Plan.js';
 import { ProjectRecommendation } from '../models/ProjectRecommendation.js';
 import { Roadmap } from '../models/Roadmap.js';
+import { Subscription } from '../models/Subscription.js';
+import { TokenTransaction } from '../models/TokenTransaction.js';
 import { User } from '../models/User.js';
+import { ensureBillingDefaults } from '../services/billingService.js';
 
 const SEED_PASSWORD = process.env.SEED_PASSWORD || 'Seed@12345';
 const DAY = 24 * 60 * 60 * 1000;
@@ -86,6 +91,12 @@ function daysAgo(days, hour = 10) {
   const date = new Date(Date.now() - days * DAY);
   date.setUTCHours(hour, 0, 0, 0);
   return date;
+}
+
+function addMonths(date, months) {
+  const next = new Date(date);
+  next.setUTCMonth(next.getUTCMonth() + months);
+  return next;
 }
 
 function topic(title, explanation, estimatedMinutes, options = {}) {
@@ -1071,6 +1082,9 @@ async function removeExistingSeedData(emails) {
   await Promise.all([
     AgentRun.deleteMany({ userId: { $in: userIds } }),
     Chat.deleteMany({ userId: { $in: userIds } }),
+    Payment.deleteMany({ userId: { $in: userIds } }),
+    Subscription.deleteMany({ userId: { $in: userIds } }),
+    TokenTransaction.deleteMany({ userId: { $in: userIds } }),
     ProjectRecommendation.deleteMany({ userId: { $in: userIds } }),
     Progress.deleteMany({ userId: { $in: userIds } }),
     Roadmap.deleteMany({ userId: { $in: userIds } }),
@@ -1084,6 +1098,83 @@ async function removeExistingSeedData(emails) {
 
   if (userIds.length) {
     await User.deleteMany({ _id: { $in: userIds } });
+  }
+}
+
+const billingAssignments = [
+  { key: 'superadmin', slug: 'pro-annual', used: 120 },
+  { key: 'admin', slug: 'starter-free', used: 6 },
+  { key: 'ava', slug: 'pro-monthly', used: 42 },
+  { key: 'noah', slug: 'starter-free', used: 14 },
+  { key: 'mia', slug: 'pro-annual', used: 310 },
+  { key: 'liam', slug: 'pro-monthly', used: 25 },
+];
+
+async function createBilling(users) {
+  const plans = await Plan.find({ slug: { $in: billingAssignments.map((item) => item.slug) } });
+  const bySlug = new Map(plans.map((plan) => [plan.slug, plan]));
+  const now = new Date();
+
+  for (const assignment of billingAssignments) {
+    const user = users[assignment.key];
+    const plan = bySlug.get(assignment.slug);
+    if (!user || !plan) continue;
+
+    const periodStart = daysAgo(10, 9);
+    const periodEnd = addMonths(now, plan.interval === 'annual' ? 12 : 1);
+    const used = Math.min(assignment.used, Math.max(plan.tokens - 1, 0));
+    const balance = Math.max(plan.tokens - used, 0);
+
+    const subscription = await Subscription.create({
+      userId: user._id,
+      planId: plan._id,
+      planSnapshot: {
+        name: plan.name,
+        slug: plan.slug,
+        kind: plan.kind,
+        interval: plan.interval,
+        price: plan.price,
+        currency: plan.currency,
+        tokens: plan.tokens,
+        isFree: plan.isDefaultFree,
+      },
+      status: 'active',
+      provider: 'none',
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
+      tokenBalance: balance,
+      tokensUsedTotal: used,
+      tokensGrantedTotal: plan.tokens,
+      lastPaymentAt: plan.price > 0 ? daysAgo(30, 12) : null,
+    });
+
+    await TokenTransaction.create([
+      {
+        userId: user._id,
+        subscriptionId: subscription._id,
+        type: 'grant',
+        amount: plan.tokens,
+        balanceAfter: plan.tokens,
+        description: `${plan.name} seed allocation`,
+        createdAt: periodStart,
+        updatedAt: periodStart,
+      },
+      ...(used
+        ? [
+            {
+              userId: user._id,
+              subscriptionId: subscription._id,
+              type: 'usage',
+              amount: -used,
+              balanceAfter: balance,
+              actionKey: 'roadmap',
+              description: 'Seed AI usage',
+              createdAt: daysAgo(5, 15),
+              updatedAt: daysAgo(5, 15),
+            },
+          ]
+        : []),
+    ]);
   }
 }
 
@@ -1128,11 +1219,17 @@ async function seed() {
   const emails = seedUsers.map((user) => user.email);
 
   try {
+    console.log('Ensuring billing plans exist...');
+    await ensureBillingDefaults();
+
     console.log('Removing previous seed accounts and their data...');
     await removeExistingSeedData(emails);
 
     console.log('Creating seed users...');
     const users = await createUsers();
+
+    console.log('Creating subscriptions and token balances...');
+    await createBilling(users);
 
     console.log('Creating roadmaps...');
     const roadmaps = await createRoadmaps(users);
@@ -1165,6 +1262,9 @@ async function seed() {
       projects: await ProjectRecommendation.countDocuments(),
       agentRuns: await AgentRun.countDocuments(),
       auditLogs: await AuditLog.countDocuments(),
+      plans: await Plan.countDocuments(),
+      subscriptions: await Subscription.countDocuments(),
+      tokenTransactions: await TokenTransaction.countDocuments(),
     };
 
     console.log('');

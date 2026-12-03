@@ -137,6 +137,19 @@ LINK_AI_API_KEY=
 LINK_AI_MODEL=
 DEEPSEEK_API_KEY=
 
+# Billing (leave gateway keys blank to run without paid checkout)
+BILLING_CURRENCY=INR
+TOKEN_COST_ROADMAP=5
+TOKEN_COST_MENTOR=1
+TOKEN_COST_DEBUGGER=2
+TOKEN_COST_PROJECTS=2
+TOKEN_COST_AGENT=3
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+
 CLIENT_URL=http://localhost:5173
 AI_RATE_LIMIT=30
 ```
@@ -166,7 +179,53 @@ How routing works:
 - OpenAI-compatible providers (TokenRouter, Grok, LinkAI, DeepSeek) share one request format. Gemini's native SDK is normalized to the same text/JSON/tool-call interface.
 - `/api/health` reports the active provider and model name. API keys never leave the server.
 
-### 4. Start the app
+### 4. Billing and payments (optional)
+
+The app ships with a complete plan catalog, a per-action token ledger and both Razorpay and Stripe checkout. Plans are seeded into MongoDB the first time Billing is requested or the server starts; a superadmin can edit them later in **Admin → Billing**.
+
+The default INR catalog is:
+
+| Plan | Price | Tokens |
+| --- | --- | --- |
+| Starter (free) | ₹0 | 20 per month, refreshed monthly |
+| Pro Learner | ₹499/month | 200 per month |
+| Pro Learner Annual | ₹4,999/year | 2,400 granted upfront |
+| 100 Token Booster | ₹199 one-time | 100, never expires |
+
+AI actions use fixed server-side costs:
+
+| Action | Tokens |
+| --- | --- |
+| Full roadmap generation | 5 |
+| AI mentor message | 1 |
+| Code debugging analysis | 2 |
+| Project recommendations | 2 |
+| Study agent run | 3 |
+
+How billing behaves:
+
+- **Prices never come from the browser.** Checkout sends only a plan id and gateway. The server loads the plan price from MongoDB, creates the gateway checkout and verifies the paid amount/signature before granting anything.
+- **Paid subscriptions renew through the gateway.** The first successful invoice activates the plan. Every renewal grants that plan's token allowance again; annual plans grant the full year at activation. Cancelling stops future charges but keeps access until the current period ends.
+- **Token packs are one-time purchases.** Verified payments credit tokens immediately and do not change the subscription.
+- **Webhooks are idempotent.** Razorpay and Stripe signatures are checked against the raw request body, and each provider event plus each payment is recorded so a replay cannot credit twice.
+- **Failed AI calls are refunded.** The fixed token cost is claimed before the provider call and returned automatically if the handler fails.
+- **Demo and administrator accounts skip token charging.** Demo payments are blocked entirely.
+
+To enable a gateway, add **one** of the following:
+
+**Razorpay**
+1. Create API keys at <https://dashboard.razorpay.com/app/keys> and set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
+2. Add a webhook pointing to `https://your-api.example.com/api/billing/webhooks/razorpay` with a secret, then set `RAZORPAY_WEBHOOK_SECRET`.
+3. Subscribe the webhook to at least `payment.captured`, `order.paid`, `subscription.charged`, `subscription.activated`, `subscription.cancelled`, `subscription.completed`, `subscription.paused`, `subscription.halted`, `subscription.expired` and `payment.failed`.
+
+**Stripe**
+1. Add your secret key from <https://dashboard.stripe.com/apikeys> as `STRIPE_SECRET_KEY`.
+2. Add a webhook pointing to `https://your-api.example.com/api/billing/webhooks/stripe`, then set `STRIPE_WEBHOOK_SECRET`.
+3. Subscribe it to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated` and `customer.subscription.deleted`.
+
+If both gateways are configured, learners choose one at checkout. If neither is configured, the free plan and all non-payment features still work, and Billing explains that payments are unavailable. The admin overview shows gateway/webhook readiness. `server/.env.example` contains every variable; never commit real keys.
+
+### 5. Start the app
 
 Make sure MongoDB is running, then from the project root:
 
@@ -182,13 +241,13 @@ Register an account, complete onboarding and generate your first roadmap. In a h
 
 The superadmin demo is a high-privilege shared account, so it is enabled outside production and disabled in production by default. Set `ENABLE_SUPERADMIN_DEMO=true` only on a private or throwaway demo deployment if you need it there; leave it unset or `false` on any public site.
 
-### 5. Running without an AI key
+### 6. Running without an AI key
 
 Leave every provider key blank and restart the server. The gateway skips unconfigured providers, and authentication, onboarding, practice challenges and progress tracking still work. AI pages show a clear setup notice instead of failing silently or returning fake content.
 
 The demo account does not depend on AI: its sample roadmap, completed topics and solved challenges are seeded into MongoDB the first time someone uses the demo login. Dashboard statistics are calculated from those saved records, not hard-coded. Because the demo account is shared, changes made during a demo are visible to the next visitor.
 
-### 6. Seed dummy data for every model
+### 7. Seed dummy data for every model
 
 With MongoDB running, add realistic sample data for users, roadmaps, progress, mentor chats, project recommendations, agent runs and audit logs:
 
@@ -255,6 +314,18 @@ All variables live in `server/.env` (server-side only).
 | `DEEPSEEK_MODEL` | No | `deepseek-chat` | DeepSeek model name |
 | `CLIENT_URL` | No | `http://localhost:5173` | Allowed CORS origin (comma-separated values supported) |
 | `AI_RATE_LIMIT` | No | `30` | AI requests per user per 15 minutes |
+| `BILLING_CURRENCY` | No | `INR` | Catalog currency (`INR` or `USD`) |
+| `TOKEN_COST_ROADMAP` | No | `5` | Tokens charged per roadmap generation |
+| `TOKEN_COST_MENTOR` | No | `1` | Tokens charged per mentor message |
+| `TOKEN_COST_DEBUGGER` | No | `2` | Tokens charged per debugging analysis |
+| `TOKEN_COST_PROJECTS` | No | `2` | Tokens charged per project recommendation set |
+| `TOKEN_COST_AGENT` | No | `3` | Tokens charged per study agent run |
+| `RAZORPAY_KEY_ID` | For Razorpay | empty | Public Razorpay key id passed to Checkout |
+| `RAZORPAY_KEY_SECRET` | For Razorpay | empty | Razorpay API secret (server only) |
+| `RAZORPAY_WEBHOOK_SECRET` | For Razorpay | empty | Verifies `X-Razorpay-Signature` webhook headers |
+| `STRIPE_SECRET_KEY` | For Stripe | empty | Stripe API secret (server only) |
+| `STRIPE_WEBHOOK_SECRET` | For Stripe | empty | Verifies the `Stripe-Signature` header |
+| `STRIPE_API_VERSION` | No | `2024-06-20` | Stripe API version header |
 | `ENABLE_SUPERADMIN_DEMO` | No | `true` outside production, `false` in production | Enables the one-click superadmin demo login. Only use on a private demo deployment. |
 
 Provider base URLs can be overridden with `TOKEN_ROUTER_BASE_URL`, `GROK_BASE_URL` (or `XAI_BASE_URL`), `LINK_AI_BASE_URL` and `DEEPSEEK_BASE_URL`. They are only needed for self-hosted gateways or region-specific endpoints.
@@ -292,6 +363,24 @@ All routes are prefixed with `/api`. Protected routes require `Authorization: Be
 | `DELETE` | `/admin/data/projects/:id` | `data:manage` | Delete a saved project recommendation set |
 | `DELETE` | `/admin/data/agent-runs/:id` | `data:manage` | Delete an agent run and its planning history |
 | `GET` | `/admin/audit-logs` | `audit:read` | Paginated administrator audit history |
+| `GET` | `/admin/billing/stats` | `billing:read` | Subscription, plan, revenue and gateway readiness stats |
+| `GET` | `/admin/billing/plans` | `billing:read` | Full plan catalog with provider readiness and subscriber counts |
+| `POST` | `/admin/billing/plans` | `billing:manage` | Create a plan (superadmin only) |
+| `PATCH` | `/admin/billing/plans/:planId` | `billing:manage` | Edit a plan; price/interval changes require no live subscribers |
+| `DELETE` | `/admin/billing/plans/:planId` | `billing:manage` | Archive a plan without changing existing subscribers |
+| `GET` | `/admin/billing/subscriptions` | `billing:read` | Search/paginate learner subscriptions and balances |
+| `POST` | `/admin/billing/subscriptions/:userId/plan` | `billing:manage` | Assign a plan and credit its allowance |
+| `POST` | `/admin/billing/subscriptions/:userId/tokens` | `billing:manage` | Credit or deduct tokens with an audit reason |
+| `POST` | `/admin/billing/subscriptions/:userId/cancel` | `billing:manage` | Cancel a gateway or manual subscription |
+| `GET` | `/admin/billing/payments` | `billing:read` | Paginated payment reconciliation records |
+| `GET` | `/billing/plans` | Public | Sanitized active catalog, token costs and gateway availability |
+| `GET` | `/billing/me` | Yes | Current plan, token balance, ledger and payment history |
+| `POST` | `/billing/checkout` | Yes | Create a Razorpay/Stripe checkout for a plan id |
+| `POST` | `/billing/confirm` | Yes | Verify and apply a returned Razorpay/Stripe checkout |
+| `POST` | `/billing/cancel` | Yes | Cancel a gateway subscription at period end |
+| `POST` | `/billing/free-plan` | Yes | Move an eligible learner back to the free plan |
+| `POST` | `/billing/webhooks/razorpay` | Signature | Razorpay webhook receiver (raw body verified) |
+| `POST` | `/billing/webhooks/stripe` | Signature | Stripe webhook receiver (raw body verified) |
 | `GET` | `/users/me` | Yes | Profile |
 | `PATCH` | `/users/me` | Yes | Update profile and onboarding preferences |
 | `PATCH` | `/users/me/password` | Yes | Change password with current-password check |
@@ -398,6 +487,7 @@ The tests use `mongodb-memory-server`, so they do not touch your development dat
 - Agent confirmation, dismissal, ownership checks and roadmap replacement.
 - AI gateway routing: TokenRouter as the default OpenAI-compatible provider, provider fallback after rate limits, clear auth/model errors, Gemini native content/tool-schema conversion, and tool-call replay for the agent.
 - Missing AI key handling and AI validation-before-provider behavior.
+- Billing catalog sanitization, free-plan bootstrap, token charging/refunds, admin-only plan changes, server-side checkout pricing, Razorpay/Stripe signature checks and one-time rolling renewal grants.
 - JSON parsing, date helpers, roadmap calculations and Zod schemas.
 
 Verify the production frontend build:

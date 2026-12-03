@@ -14,11 +14,21 @@ process.env.GROK_API_KEY = '';
 process.env.XAI_API_KEY = '';
 process.env.LINK_AI_API_KEY = '';
 process.env.DEEPSEEK_API_KEY = '';
+// Payment tests exercise signatures and webhook processing without ever
+// calling a provider. Real keys are never required by the test suite.
+process.env.RAZORPAY_KEY_ID = 'rzp_test_checkout';
+process.env.RAZORPAY_KEY_SECRET = 'rzp_test_checkout_secret';
+process.env.RAZORPAY_WEBHOOK_SECRET = 'rzp_test_webhook_secret';
+process.env.STRIPE_SECRET_KEY = 'sk_test_checkout_secret';
+process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_webhook_secret';
 
 export async function startTestApp() {
   const mongo = await MongoMemoryServer.create();
   const { connectDB } = await import('../config/db.js');
   await connectDB(mongo.getUri());
+
+  const { ensureBillingDefaults } = await import('../services/billingService.js');
+  await ensureBillingDefaults();
 
   const { createApp } = await import('../app.js');
   return { app: createApp(), mongo };
