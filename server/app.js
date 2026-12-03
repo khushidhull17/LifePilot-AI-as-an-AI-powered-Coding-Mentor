@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import mongoose from 'mongoose';
 import apiRoutes from './routes/index.js';
+import billingWebhookRoutes from './routes/billingWebhookRoutes.js';
 import { env } from './config/env.js';
 import { getAiStatus } from './services/aiGateway.js';
 import { apiLimiter } from './middleware/rateLimit.js';
@@ -46,7 +47,7 @@ export function createApp() {
       // Express serves the built React app: its assets use `crossorigin`,
       // which makes the browser send an Origin header for same-origin files.
       if (!origin) {
-        callback(null, { origin: true });
+        callback(null, { origin: true, exposedHeaders: ['X-Token-Balance'] });
         return;
       }
 
@@ -55,12 +56,20 @@ export function createApp() {
         host && (origin === `http://${host}` || origin === `https://${host}`);
 
       if (isSameOrigin || allowedOrigins.has(origin)) {
-        callback(null, { origin: true });
+        callback(null, { origin: true, exposedHeaders: ['X-Token-Balance'] });
         return;
       }
 
       callback(new ApiError(403, 'This origin is not allowed to call the API.', 'CORS_BLOCKED'));
     })
+  );
+
+  // Payment webhooks must be verified against the exact raw bytes. Mount them
+  // before express.json() so their body is never parsed or rewritten first.
+  app.use(
+    '/api/billing/webhooks',
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    billingWebhookRoutes
   );
 
   app.use(express.json({ limit: '1mb' }));

@@ -28,21 +28,41 @@ import {
   updateRoadmapActive,
   updateRoadmapStatus,
 } from '../controllers/adminDataController.js';
+import {
+  adjustSubscriptionTokens,
+  archiveBillingPlan,
+  assignSubscription,
+  cancelSubscription,
+  createBillingPlan,
+  getPayments,
+  getPlans,
+  getStats,
+  getSubscriptions,
+  updateBillingPlan,
+} from '../controllers/adminBillingController.js';
 import { requirePermission, protect } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import {
+  adminAdjustTokensSchema,
   adminAgentRunQuerySchema,
+  adminAssignPlanSchema,
   adminAuditQuerySchema,
+  adminBillingPlanParamsSchema,
+  adminBillingPlanSchema,
+  adminBillingPlanUpdateSchema,
+  adminBillingUserParamsSchema,
   adminChangeRoleSchema,
   adminChangeStatusSchema,
   adminContentParamsSchema,
   adminDataQuerySchema,
+  adminPaymentsQuerySchema,
   adminRoadmapActiveSchema,
   adminRoadmapContentSchema,
   adminRoadmapCreateSchema,
   adminRoadmapQuerySchema,
   adminRoadmapStatusSchema,
+  adminSubscriptionsQuerySchema,
   adminUsersQuerySchema,
   adminUserIdSchema,
 } from '../utils/schemas.js';
@@ -199,6 +219,69 @@ router.delete(
   requirePermission(PERMISSIONS.DATA_MANAGE),
   validate({ params: adminContentParamsSchema }),
   removeAgentRun
+);
+
+/* ------------------------------- Billing -------------------------------- */
+
+router.get(
+  '/billing/stats',
+  requirePermission(PERMISSIONS.BILLING_READ),
+  getStats
+);
+router.get(
+  '/billing/plans',
+  requirePermission(PERMISSIONS.BILLING_READ),
+  getPlans
+);
+router.post(
+  '/billing/plans',
+  requirePermission(PERMISSIONS.BILLING_MANAGE),
+  validate({ body: adminBillingPlanSchema }),
+  createBillingPlan
+);
+router.patch(
+  '/billing/plans/:planId',
+  requirePermission(PERMISSIONS.BILLING_MANAGE),
+  validate({ params: adminBillingPlanParamsSchema, body: adminBillingPlanUpdateSchema }),
+  updateBillingPlan
+);
+router.delete(
+  '/billing/plans/:planId',
+  requirePermission(PERMISSIONS.BILLING_MANAGE),
+  validate({ params: adminBillingPlanParamsSchema }),
+  archiveBillingPlan
+);
+
+router.get(
+  '/billing/subscriptions',
+  requirePermission(PERMISSIONS.BILLING_READ),
+  validate({ query: adminSubscriptionsQuerySchema }),
+  getSubscriptions
+);
+router.post(
+  '/billing/subscriptions/:userId/plan',
+  requirePermission(PERMISSIONS.BILLING_MANAGE),
+  validate({ params: adminBillingUserParamsSchema, body: adminAssignPlanSchema }),
+  assignSubscription
+);
+router.post(
+  '/billing/subscriptions/:userId/tokens',
+  requirePermission(PERMISSIONS.BILLING_MANAGE),
+  validate({ params: adminBillingUserParamsSchema, body: adminAdjustTokensSchema }),
+  adjustSubscriptionTokens
+);
+router.post(
+  '/billing/subscriptions/:userId/cancel',
+  requirePermission(PERMISSIONS.BILLING_MANAGE),
+  validate({ params: adminBillingUserParamsSchema }),
+  cancelSubscription
+);
+
+router.get(
+  '/billing/payments',
+  requirePermission(PERMISSIONS.BILLING_READ),
+  validate({ query: adminPaymentsQuerySchema }),
+  getPayments
 );
 
 router.get(

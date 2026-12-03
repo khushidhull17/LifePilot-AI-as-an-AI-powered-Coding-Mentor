@@ -217,6 +217,95 @@ export const agentConfirmSchema = z
   })
   .strict();
 
+/* -------------------------------- Billing -------------------------------- */
+
+export const billingCheckoutSchema = z
+  .object({
+    planId: objectIdSchema,
+    gateway: z.enum(['razorpay', 'stripe']),
+  })
+  .strict();
+
+export const billingConfirmSchema = z
+  .object({
+    paymentId: objectIdSchema,
+    razorpayPaymentId: z.string().trim().max(200).optional(),
+    razorpayOrderId: z.string().trim().max(200).optional(),
+    razorpaySubscriptionId: z.string().trim().max(200).optional(),
+    razorpaySignature: z.string().trim().max(300).optional(),
+  })
+  .strict();
+
+export const adminBillingPlanSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    description: z.string().trim().max(500).optional().default(''),
+    kind: z.enum(['subscription', 'token_pack']).optional().default('subscription'),
+    interval: z.enum(['monthly', 'annual', 'one_time']).optional().default('monthly'),
+    price: z.coerce.number().int().min(0).max(100_000_000).optional().default(0),
+    currency: z.enum(['INR', 'USD']).optional().default('INR'),
+    tokens: z.coerce.number().int().min(0).max(1_000_000).optional().default(0),
+    features: z.array(z.string().trim().min(1).max(160)).max(12).optional().default([]),
+    isActive: z.boolean().optional().default(true),
+    isDefaultFree: z.boolean().optional().default(false),
+    highlight: z.boolean().optional().default(false),
+    sortOrder: z.coerce.number().int().min(-100).max(100).optional().default(0),
+  })
+  .strict();
+
+export const adminBillingPlanUpdateSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    description: z.string().trim().max(500).optional(),
+    kind: z.enum(['subscription', 'token_pack']).optional(),
+    interval: z.enum(['monthly', 'annual', 'one_time']).optional(),
+    price: z.coerce.number().int().min(0).max(100_000_000).optional(),
+    currency: z.enum(['INR', 'USD']).optional(),
+    tokens: z.coerce.number().int().min(0).max(1_000_000).optional(),
+    features: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
+    isActive: z.boolean().optional(),
+    isDefaultFree: z.boolean().optional(),
+    highlight: z.boolean().optional(),
+    sortOrder: z.coerce.number().int().min(-100).max(100).optional(),
+  })
+  .strict();
+
+export const adminBillingPlanParamsSchema = z.object({ planId: objectIdSchema }).strict();
+export const adminBillingUserParamsSchema = z.object({ userId: objectIdSchema }).strict();
+
+export const adminSubscriptionsQuerySchema = z
+  .object({
+    search: z.string().trim().max(100).optional().default(''),
+    status: z
+      .enum(['all', 'active', 'past_due', 'cancelled', 'expired'])
+      .optional()
+      .default('all'),
+    page: z.coerce.number().int().min(1).optional().default(1),
+    limit: z.coerce.number().int().min(1).max(50).optional().default(12),
+  })
+  .strict();
+
+export const adminAssignPlanSchema = z.object({ planId: objectIdSchema }).strict();
+
+export const adminAdjustTokensSchema = z
+  .object({
+    amount: z.coerce
+      .number()
+      .int()
+      .min(-100_000)
+      .max(100_000)
+      .refine((value) => value !== 0, 'Enter a non-zero token amount'),
+    reason: z.string().trim().min(3).max(200),
+  })
+  .strict();
+
+export const adminPaymentsQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).optional().default(1),
+    limit: z.coerce.number().int().min(1).max(50).optional().default(15),
+  })
+  .strict();
+
 export const idParamSchema = z.object({ id: objectIdSchema }).strict();
 
 export const roadmapTopicParamsSchema = z.object({ topicId: objectIdSchema });

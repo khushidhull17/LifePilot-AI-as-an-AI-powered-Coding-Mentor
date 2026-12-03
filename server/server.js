@@ -2,9 +2,11 @@ import { createApp } from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import { env, isAiConfigured } from './config/env.js';
 import { getAiStatus } from './services/aiGateway.js';
+import { ensureBillingDefaults } from './services/billingService.js';
 
 async function start() {
   await connectDB(env.mongoUri);
+  await ensureBillingDefaults();
 
   const app = createApp();
   const server = app.listen(env.port, () => {

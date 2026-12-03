@@ -9,10 +9,12 @@ import practiceRoutes from './practiceRoutes.js';
 import progressRoutes from './progressRoutes.js';
 import projectRoutes from './projectRoutes.js';
 import agentRoutes from './agentRoutes.js';
+import billingRoutes from './billingRoutes.js';
 
 const router = Router();
 
 router.use('/auth', authRoutes);
+router.use('/billing', billingRoutes);
 router.use('/admin', adminRoutes);
 router.use('/users', userRoutes);
 router.use('/roadmap', roadmapRoutes);
