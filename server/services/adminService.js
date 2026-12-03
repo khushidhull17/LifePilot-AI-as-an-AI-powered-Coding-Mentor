@@ -170,6 +170,8 @@ export async function listUsers(query) {
   }
   if (query.role !== 'all') filter.role = query.role;
   if (query.status !== 'all') filter.status = query.status;
+  if (query.isDemo === 'true') filter.isDemo = true;
+  if (query.isDemo === 'false') filter.isDemo = { $ne: true };
 
   const total = await User.countDocuments(filter);
   const pages = Math.max(1, Math.ceil(total / query.limit));

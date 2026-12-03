@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { hasPermission, PERMISSIONS } from '../config/permissions.js';
 import { AgentRun } from '../models/AgentRun.js';
 import { AuditLog } from '../models/AuditLog.js';
@@ -105,8 +106,8 @@ function assertDemoContentManageable(owner) {
   }
 }
 
-async function recordAudit(actor, action, owner, details, req) {
-  await AuditLog.create({
+function auditFields(actor, action, owner, details, req) {
+  return {
     actorId: actor._id,
     actorEmail: actor.email,
     action,
@@ -115,7 +116,81 @@ async function recordAudit(actor, action, owner, details, req) {
     details,
     ip: req.ip || '',
     userAgent: (req.get('user-agent') || '').slice(0, 300),
-  });
+  };
+}
+
+async function recordAudit(actor, action, owner, details, req) {
+  await AuditLog.create(auditFields(actor, action, owner, details, req));
+}
+
+/**
+ * Resolve the learner accounts a new roadmap should be copied to.
+ * "all" means every active, non-demo learner. Explicit targets may also be
+ * suspended so an administrator can prepare content for their return.
+ */
+async function resolveRoadmapTargets(payload) {
+  const audience = payload.audience || 'single';
+
+  if (audience === 'all') {
+    const owners = await User.find({
+      role: 'user',
+      isDemo: { $ne: true },
+      status: 'active',
+    })
+      .select('name email role status isDemo')
+      .sort({ createdAt: 1 });
+
+    if (!owners.length) {
+      throw new ApiError(
+        409,
+        'There are no active learner accounts to assign this roadmap to.',
+        'NO_ELIGIBLE_LEARNERS'
+      );
+    }
+
+    return {
+      audience,
+      owners,
+      requestedCount: owners.length,
+      duplicatesRemoved: 0,
+    };
+  }
+
+  const rawIds =
+    audience === 'selected' ? payload.ownerIds || [] : [payload.ownerId].filter(Boolean);
+  const ids = [...new Set(rawIds.map((id) => String(id)))];
+
+  const owners = await User.find({ _id: { $in: ids } }).select(
+    'name email role status isDemo'
+  );
+  const byId = new Map(owners.map((owner) => [owner._id.toString(), owner]));
+
+  if (ids.some((id) => !byId.has(id))) {
+    throw new ApiError(
+      404,
+      'One or more selected learners could not be found. Refresh the list and try again.',
+      'USER_NOT_FOUND'
+    );
+  }
+
+  const resolved = ids.map((id) => byId.get(id));
+  const demoOwner = resolved.find((owner) => owner.isDemo);
+  if (demoOwner) assertDemoContentManageable(demoOwner);
+
+  if (resolved.some((owner) => owner.role !== 'user')) {
+    throw new ApiError(
+      422,
+      'Roadmaps can only be assigned to learner accounts, not administrators or superadmins.',
+      'INVALID_LEARNER_TARGET'
+    );
+  }
+
+  return {
+    audience,
+    owners: resolved,
+    requestedCount: rawIds.length,
+    duplicatesRemoved: rawIds.length - ids.length,
+  };
 }
 
 function progressSummary(progress) {
@@ -342,53 +417,123 @@ export async function getRoadmapRecord(id) {
 export async function createRoadmapRecord(actor, payload, req) {
   assertManageAccess(actor);
 
-  const owner = await findOwner(payload.ownerId);
-  if (!owner) throw new ApiError(404, 'Learner not found.', 'USER_NOT_FOUND');
-  assertDemoContentManageable(owner);
-
+  const target = await resolveRoadmapTargets(payload);
+  const { audience, owners } = target;
   const status = payload.status === 'published' ? 'published' : 'draft';
-  const roadmap = await Roadmap.create({
-    userId: owner._id,
-    title: payload.title,
-    description: payload.description,
-    learningGoal: payload.learningGoal,
-    language: payload.language,
-    skillLevel: payload.skillLevel,
-    phases: cleanRoadmapPhases(payload.phases),
-    status,
-    isActive: status === 'published',
-    publishedAt: status === 'published' ? new Date() : null,
-  });
+  const publishedAt = status === 'published' ? new Date() : null;
+  const phases = cleanRoadmapPhases(payload.phases);
+  const batchId = randomUUID();
 
-  let archivedOthers = 0;
-  if (status === 'published') {
-    const result = await Roadmap.updateMany(
-      { userId: owner._id, _id: { $ne: roadmap._id }, isActive: true },
-      { $set: { isActive: false } }
-    );
-    archivedOthers = result.modifiedCount;
-  }
-
-  const topics = roadmap.phases.flatMap((phase) => phase.topics || []);
-  await recordAudit(
-    actor,
-    'roadmap.created',
-    owner,
-    {
-      roadmapId: roadmap._id.toString(),
-      title: roadmap.title,
-      status,
-      phases: roadmap.phases.length,
-      topics: topics.length,
-      archivedOthers,
-    },
-    req
+  // Build a separate document per learner so every copy gets its own phase and
+  // topic IDs. Progress is keyed by topic ID, so sharing IDs would leak one
+  // learner's completions into another learner's roadmap.
+  const documents = owners.map(
+    (owner) =>
+      new Roadmap({
+        userId: owner._id,
+        title: payload.title,
+        description: payload.description,
+        learningGoal: payload.learningGoal,
+        language: payload.language,
+        skillLevel: payload.skillLevel,
+        phases: JSON.parse(JSON.stringify(phases)),
+        status,
+        isActive: status === 'published',
+        publishedAt: publishedAt ? new Date(publishedAt) : null,
+      })
   );
 
-  return {
-    ...(await getRoadmapRecord(roadmap._id)),
+  const roadmaps = await Roadmap.insertMany(documents);
+  const roadmapIds = roadmaps.map((roadmap) => roadmap._id);
+  const ownerIds = owners.map((owner) => owner._id);
+
+  const archivedByOwner = new Map();
+  if (status === 'published') {
+    const activeCounts = await Roadmap.aggregate([
+      {
+        $match: {
+          userId: { $in: ownerIds },
+          isActive: true,
+          _id: { $nin: roadmapIds },
+        },
+      },
+      { $group: { _id: '$userId', count: { $sum: 1 } } },
+    ]);
+
+    for (const entry of activeCounts) {
+      archivedByOwner.set(entry._id.toString(), entry.count);
+    }
+
+    await Roadmap.updateMany(
+      {
+        userId: { $in: ownerIds },
+        isActive: true,
+        _id: { $nin: roadmapIds },
+      },
+      { $set: { isActive: false } }
+    );
+  }
+
+  const auditEntries = roadmaps.map((roadmap, index) => {
+    const owner = owners[index];
+    const topics = roadmap.phases.flatMap((phase) => phase.topics || []);
+
+    return auditFields(
+      actor,
+      'roadmap.created',
+      owner,
+      {
+        roadmapId: roadmap._id.toString(),
+        title: roadmap.title,
+        status,
+        phases: roadmap.phases.length,
+        topics: topics.length,
+        archivedOthers: archivedByOwner.get(owner._id.toString()) || 0,
+        audience,
+        batchId,
+        batchSize: roadmaps.length,
+      },
+      req
+    );
+  });
+  await AuditLog.insertMany(auditEntries);
+
+  const items = roadmaps.map((roadmap, index) => {
+    const topics = roadmap.phases.flatMap((phase) => phase.topics || []);
+    return {
+      _id: roadmap._id,
+      userId: owners[index]._id,
+      title: roadmap.title,
+      status,
+      isActive: roadmap.isActive,
+      phaseCount: roadmap.phases.length,
+      topicCount: topics.length,
+      user: safeUser(owners[index]),
+    };
+  });
+
+  const batch = {
+    audience,
+    batchId,
+    status,
+    createdCount: items.length,
+    counts: {
+      requested: target.requestedCount,
+      created: items.length,
+      duplicatesRemoved: target.duplicatesRemoved,
+    },
+    items,
     changed: true,
   };
+
+  if (audience === 'single') {
+    return {
+      ...(await getRoadmapRecord(roadmaps[0]._id)),
+      ...batch,
+    };
+  }
+
+  return batch;
 }
 
 export async function updateRoadmapRecord(actor, id, payload, req) {

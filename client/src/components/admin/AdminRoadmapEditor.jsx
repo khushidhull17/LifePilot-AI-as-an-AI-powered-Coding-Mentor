@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpenCheck,
+  Check,
   ChevronDown,
   FileText,
   Globe2,
@@ -11,6 +12,8 @@ import {
   Sparkles,
   Trash2,
   UserRound,
+  Users,
+  X,
 } from 'lucide-react';
 import Modal from '../Modal.jsx';
 import Spinner from '../Spinner.jsx';
@@ -92,7 +95,30 @@ function Field({ label, hint, children, className }) {
   );
 }
 
-function OwnerPicker({
+const audiences = [
+  {
+    value: 'single',
+    icon: UserRound,
+    title: 'One learner',
+    text: 'Choose a single account.',
+  },
+  {
+    value: 'selected',
+    icon: Users,
+    title: 'Selected learners',
+    text: 'Pick multiple accounts.',
+  },
+  {
+    value: 'all',
+    icon: Globe2,
+    title: 'All learners',
+    text: 'Every active learner.',
+  },
+];
+
+function TargetPicker({
+  audience,
+  onAudienceChange,
   owners,
   loading,
   error,
@@ -102,78 +128,205 @@ function OwnerPicker({
   ownerId,
   onOwnerChange,
   selectedOwner,
+  selectedOwners,
+  onToggleOwner,
+  ownerTotal,
 }) {
+  const isAll = audience === 'all';
+  const isSelected = audience === 'selected';
+
   return (
     <div className="rounded-2xl border border-brand-100 bg-brand-50/40 p-4">
       <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-        <UserRound className="h-4 w-4 text-brand-600" />
-        Learner account
+        <Users className="h-4 w-4 text-brand-600" />
+        Assign to
       </div>
       <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-        The roadmap belongs to this learner. Content on built-in demo accounts is protected.
+        Build the roadmap once and send a separate copy to each learner. Demo accounts and
+        staff accounts are never included.
       </p>
 
-      <div className="mt-3 flex gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                onSearch();
-              }
-            }}
-            className="input pl-9"
-            placeholder="Search learners by name or email"
-            aria-label="Search learners"
-          />
+      <div className="mt-3 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Roadmap audience">
+        {audiences.map((option) => {
+          const Icon = option.icon;
+          const selected = audience === option.value;
+
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onAudienceChange(option.value)}
+              className={cn(
+                'rounded-xl border p-3 text-left transition',
+                selected
+                  ? 'border-brand-300 bg-white ring-2 ring-brand-200'
+                  : 'border-slate-200 bg-white/70 hover:border-slate-300'
+              )}
+            >
+              <span className="flex items-center gap-2 text-xs font-semibold text-ink">
+                <Icon className={cn('h-4 w-4', selected ? 'text-brand-600' : 'text-slate-400')} />
+                {option.title}
+              </span>
+              <span className="mt-1 block text-[11px] leading-relaxed text-ink-muted">
+                {option.text}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {isAll ? (
+        <div className="mt-3 rounded-xl border border-brand-200 bg-white p-3.5">
+          <p className="text-sm font-semibold text-ink">
+            {loading
+              ? 'Counting active learners...'
+              : `${ownerTotal} active learner${ownerTotal === 1 ? '' : 's'} will receive a copy.`}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+            Demo accounts, administrators and suspended learners are excluded. Each learner gets
+            an independent roadmap with their own topic IDs, so progress stays separate.
+          </p>
+          {!loading && !ownerTotal ? (
+            <p className="mt-2 text-xs font-medium text-rose-600">
+              No active learner accounts are available right now.
+            </p>
+          ) : null}
         </div>
-        <button type="button" onClick={onSearch} className="btn-secondary btn-sm" disabled={loading}>
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-          Search
-        </button>
-      </div>
+      ) : (
+        <>
+          <div className="mt-3 flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(event) => onSearchChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    onSearch();
+                  }
+                }}
+                className="input pl-9"
+                placeholder="Search learners by name or email"
+                aria-label="Search learners"
+              />
+            </div>
+            <button type="button" onClick={onSearch} className="btn-secondary btn-sm" disabled={loading}>
+              {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+              Search
+            </button>
+          </div>
 
-      <div className="mt-3">
-        {loading && !owners.length ? (
-          <Spinner label="Loading learners..." />
-        ) : (
-          <select
-            value={ownerId}
-            onChange={(event) => onOwnerChange(event.target.value)}
-            className="input"
-            aria-label="Roadmap owner"
-            required
-          >
-            <option value="">Select a learner</option>
-            {owners.map((owner) => (
-              <option key={owner._id} value={owner._id}>
-                {owner.name} · {owner.email}
-                {owner.status === 'suspended' ? ' (suspended)' : ''}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+          {isSelected && selectedOwners.length ? (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {selectedOwners.map((owner) => (
+                <span
+                  key={owner._id}
+                  className="inline-flex items-center gap-1 rounded-full bg-brand-600 py-1 pl-2.5 pr-1 text-[11px] font-semibold text-white"
+                >
+                  {owner.name}
+                  <button
+                    type="button"
+                    onClick={() => onToggleOwner(owner)}
+                    className="rounded-full p-0.5 text-white/80 transition hover:bg-white/20 hover:text-white"
+                    aria-label={`Remove ${owner.name}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
 
-      {selectedOwner ? (
-        <p className="mt-2 text-[11px] font-medium text-brand-700">
-          Selected: {selectedOwner.name} · {selectedOwner.email}
-        </p>
-      ) : null}
-      {error ? <p className="mt-2 text-xs text-rose-600">{error}</p> : null}
-      {!loading && !owners.length ? (
-        <p className="mt-2 text-xs text-ink-muted">
-          No learner accounts matched that search. Try another name or email.
-        </p>
-      ) : null}
+          <div className="mt-3">
+            {loading && !owners.length ? (
+              <Spinner label="Loading learners..." />
+            ) : isSelected ? (
+              owners.length ? (
+                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  {owners.map((owner) => {
+                    const checked = selectedOwners.some((selected) => selected._id === owner._id);
+
+                    return (
+                      <label
+                        key={owner._id}
+                        className={cn(
+                          'flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition',
+                          checked
+                            ? 'border-brand-300 bg-brand-50/80'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => onToggleOwner(owner)}
+                          className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-ink">
+                            {owner.name}
+                            {owner.status === 'suspended' ? ' (suspended)' : ''}
+                          </span>
+                          <span className="block truncate text-[11px] text-ink-muted">{owner.email}</span>
+                        </span>
+                        {checked ? <Check className="h-4 w-4 shrink-0 text-brand-600" /> : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-ink-muted">
+                  No learner accounts matched that search. Try another name or email.
+                </p>
+              )
+            ) : (
+              <select
+                value={ownerId}
+                onChange={(event) => onOwnerChange(event.target.value)}
+                className="input"
+                aria-label="Roadmap owner"
+                required
+              >
+                <option value="">Select a learner</option>
+                {owners.map((owner) => (
+                  <option key={owner._id} value={owner._id}>
+                    {owner.name} · {owner.email}
+                    {owner.status === 'suspended' ? ' (suspended)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {selectedOwner ? (
+            <p className="mt-2 text-[11px] font-medium text-brand-700">
+              Selected: {selectedOwner.name} · {selectedOwner.email}
+            </p>
+          ) : null}
+          {error ? <p className="mt-2 text-xs text-rose-600">{error}</p> : null}
+          {!loading && !owners.length && !isSelected ? (
+            <p className="mt-2 text-xs text-ink-muted">
+              No learner accounts matched that search. Try another name or email.
+            </p>
+          ) : null}
+          {isSelected ? (
+            <p className="mt-2 text-[11px] text-ink-muted">
+              {selectedOwners.length} learner{selectedOwners.length === 1 ? '' : 's'} selected.
+              Suspended learners are allowed when chosen explicitly.
+            </p>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
 
-function StatusChoice({ value, onChange }) {
+function StatusChoice({ value, onChange, audience = 'single' }) {
+  const isSingle = audience === 'single';
+
   return (
     <div>
       <span className="label">Publication</span>
@@ -183,13 +336,17 @@ function StatusChoice({ value, onChange }) {
             value: 'draft',
             icon: FileText,
             title: 'Save as draft',
-            text: 'Hidden from the learner until you publish it.',
+            text: isSingle
+              ? 'Hidden from the learner until you publish it.'
+              : 'Hidden from learners until you publish it.',
           },
           {
             value: 'published',
             icon: Globe2,
             title: 'Publish now',
-            text: 'Becomes the learner’s active roadmap immediately.',
+            text: isSingle
+              ? 'Becomes the learner’s active roadmap immediately.'
+              : 'Becomes each learner’s active roadmap immediately.',
           },
         ].map((option) => {
           const Icon = option.icon;
@@ -242,18 +399,28 @@ export default function AdminRoadmapEditor({
   const [ownerSearch, setOwnerSearch] = useState('');
   const [ownerId, setOwnerId] = useState('');
   const [selectedOwner, setSelectedOwner] = useState(null);
+  const [audience, setAudience] = useState('single');
+  const [selectedOwners, setSelectedOwners] = useState([]);
+  const [ownerTotal, setOwnerTotal] = useState(0);
   const [collapsedPhases, setCollapsedPhases] = useState([]);
 
   const isEdit = mode === 'edit';
 
-  const loadOwners = async (search = '') => {
+  const loadOwners = async (search = '', nextAudience = audience) => {
     setOwnersLoading(true);
     setOwnersError('');
     try {
       const { data } = await api.get('/admin/users', {
-        params: { search, role: 'user', status: 'all', limit: 50 },
+        params: {
+          search: nextAudience === 'all' ? '' : search,
+          role: 'user',
+          status: nextAudience === 'all' ? 'active' : 'all',
+          isDemo: 'false',
+          limit: 50,
+        },
       });
-      setOwners(data.users.filter((user) => !user.isDemo));
+      setOwners(data.users);
+      setOwnerTotal(data.pagination.total);
     } catch (err) {
       setOwnersError(errorMessage(err));
     } finally {
@@ -268,6 +435,9 @@ export default function AdminRoadmapEditor({
     setSaving(false);
     setOwnerSearch('');
     setCollapsedPhases([]);
+    setAudience('single');
+    setSelectedOwners([]);
+    setOwnerTotal(0);
 
     if (isEdit && record) {
       setForm(formFromRecord(record));
@@ -282,12 +452,28 @@ export default function AdminRoadmapEditor({
     setStatus('draft');
     setOwnerId('');
     setSelectedOwner(null);
-    loadOwners('');
+    loadOwners('', 'single');
   }, [open, isEdit, record]);
+
+  const chooseAudience = (nextAudience) => {
+    if (nextAudience === audience) return;
+    setAudience(nextAudience);
+    setError('');
+    setOwnerSearch('');
+    loadOwners('', nextAudience);
+  };
 
   const chooseOwner = (nextOwnerId) => {
     setOwnerId(nextOwnerId);
     setSelectedOwner(owners.find((owner) => owner._id === nextOwnerId) || null);
+  };
+
+  const toggleOwner = (owner) => {
+    setSelectedOwners((current) =>
+      current.some((selected) => selected._id === owner._id)
+        ? current.filter((selected) => selected._id !== owner._id)
+        : [...current, owner]
+    );
   };
 
   const ownerOptions =
@@ -376,9 +562,21 @@ export default function AdminRoadmapEditor({
     event.preventDefault();
     setError('');
 
-    if (!isEdit && !ownerId) {
-      setError('Select the learner who should own this roadmap.');
-      return;
+    if (!isEdit) {
+      if (audience === 'single' && !ownerId) {
+        setError('Select the learner who should own this roadmap.');
+        return;
+      }
+
+      if (audience === 'selected' && !selectedOwners.length) {
+        setError('Select at least one learner to receive this roadmap.');
+        return;
+      }
+
+      if (audience === 'all' && !ownerTotal) {
+        setError('There are no active learner accounts to assign this roadmap to.');
+        return;
+      }
     }
 
     const payload = {
@@ -407,8 +605,14 @@ export default function AdminRoadmapEditor({
     };
 
     if (!isEdit) {
-      payload.ownerId = ownerId;
+      payload.audience = audience;
       payload.status = status;
+
+      if (audience === 'single') {
+        payload.ownerId = ownerId;
+      } else if (audience === 'selected') {
+        payload.ownerIds = selectedOwners.map((owner) => owner._id);
+      }
     }
 
     setSaving(true);
@@ -426,9 +630,25 @@ export default function AdminRoadmapEditor({
 
   const submitLabel = isEdit
     ? 'Save changes'
-    : status === 'published'
-      ? 'Create & publish'
-      : 'Save draft';
+    : audience === 'all'
+      ? status === 'published'
+        ? 'Publish for all learners'
+        : 'Draft for all learners'
+      : audience === 'selected'
+        ? `${status === 'published' ? 'Publish' : 'Draft'} ${
+            selectedOwners.length === 1 ? '1 copy' : `${selectedOwners.length} copies`
+          }`
+        : status === 'published'
+          ? 'Create & publish'
+          : 'Save draft';
+
+  const footerHint = isEdit
+    ? 'Publication and active status are managed separately from the list.'
+    : audience === 'all'
+      ? 'A separate copy is created for every active learner. Publishing activates each copy and archives their current active roadmap.'
+      : audience === 'selected'
+        ? `${selectedOwners.length} learner${selectedOwners.length === 1 ? '' : 's'} will receive their own copy. Publishing activates each copy and archives their current active roadmap.`
+        : 'Publishing activates the roadmap and archives the learner’s other active path.';
 
   return (
     <Modal
@@ -439,14 +659,12 @@ export default function AdminRoadmapEditor({
       description={
         isEdit
           ? 'Update the phases, topics and learner-facing copy. Existing topic completion is preserved.'
-          : 'Build a roadmap from scratch for a learner. Drafts stay hidden until you publish them.'
+          : 'Build the roadmap once, then assign it to one learner, selected learners or every active learner. Drafts stay hidden until you publish them.'
       }
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11px] text-ink-muted">
-            {isEdit
-              ? 'Publication and active status are managed separately from the list.'
-              : 'Publishing activates the roadmap and archives the learner’s other active path.'}
+            {footerHint}
           </p>
           <div className="flex gap-2">
             <button type="button" className="btn-secondary" onClick={close} disabled={saving}>
@@ -456,7 +674,7 @@ export default function AdminRoadmapEditor({
               type="submit"
               form="admin-roadmap-form"
               className="btn-primary"
-              disabled={saving}
+              disabled={saving || (!isEdit && audience === 'all' && !ownersLoading && !ownerTotal)}
             >
               {saving ? (
                 <>
@@ -511,16 +729,21 @@ export default function AdminRoadmapEditor({
             </span>
           </div>
         ) : (
-          <OwnerPicker
+          <TargetPicker
+            audience={audience}
+            onAudienceChange={chooseAudience}
             owners={ownerOptions}
             loading={ownersLoading}
             error={ownersError}
             search={ownerSearch}
             onSearchChange={setOwnerSearch}
-            onSearch={() => loadOwners(ownerSearch.trim())}
+            onSearch={() => loadOwners(ownerSearch.trim(), audience)}
             ownerId={ownerId}
             onOwnerChange={chooseOwner}
             selectedOwner={selectedOwner}
+            selectedOwners={selectedOwners}
+            onToggleOwner={toggleOwner}
+            ownerTotal={ownerTotal}
           />
         )}
 
@@ -531,7 +754,9 @@ export default function AdminRoadmapEditor({
               Roadmap overview
             </h3>
             <p className="mt-1 text-xs text-ink-muted">
-              This is what the learner sees at the top of their roadmap.
+              {audience === 'single' || isEdit
+                ? 'This is what the learner sees at the top of their roadmap.'
+                : 'This is what each learner sees at the top of their roadmap.'}
             </p>
           </div>
 
@@ -594,7 +819,7 @@ export default function AdminRoadmapEditor({
 
             {!isEdit ? (
               <div className="sm:col-span-2">
-                <StatusChoice value={status} onChange={setStatus} />
+                <StatusChoice value={status} onChange={setStatus} audience={audience} />
               </div>
             ) : null}
           </div>

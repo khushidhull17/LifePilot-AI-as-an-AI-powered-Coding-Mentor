@@ -287,11 +287,27 @@ test('user directory supports search, role filters and pagination metadata', asy
   assert.equal(admins.body.users.length, 1);
   assert.equal(admins.body.pagination.total, 1);
 
+  const nonDemoLearners = await request(app)
+    .get('/api/admin/users')
+    .query({ role: 'user', status: 'active', isDemo: 'false' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(nonDemoLearners.status, 200);
+  assert.deepEqual(
+    nonDemoLearners.body.users.map((user) => user.email),
+    ['beta@example.com']
+  );
+
   const invalid = await request(app)
     .get('/api/admin/users')
     .query({ role: 'owner' })
     .set(authHeader(superadmin.body.token));
   assert.equal(invalid.status, 422);
+
+  const invalidDemoFilter = await request(app)
+    .get('/api/admin/users')
+    .query({ isDemo: 'sometimes' })
+    .set(authHeader(superadmin.body.token));
+  assert.equal(invalidDemoFilter.status, 422);
 });
 
 test('registration cannot claim either demo email and admin payloads are validated', async () => {

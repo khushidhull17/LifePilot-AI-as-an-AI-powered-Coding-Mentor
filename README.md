@@ -14,7 +14,7 @@ The app uses **real Gemini API responses** and **real MongoDB data** for roadmap
 - **One-click demo logins** — the login page opens a shared learner account with a preloaded roadmap, progress and practice history, or a shared superadmin account that opens the administration workspace. Both are created automatically on first use, so the whole app can be explored without signing up or configuring Gemini.
 - **Roles and permissions** — learners, administrators and superadmins, enforced by permission checks on every administration route. Administrators get read-only oversight of users and content; superadmins can change roles, suspend accounts, manage every stored model and delete records.
 - **Admin control room** — live platform metrics, a searchable/paginated user directory, account actions and an append-only audit log, all backed by real MongoDB data.
-- **Full model data manager** — inspect, search and filter every stored collection: roadmaps, progress records, mentor chats, project recommendations and agent runs. Superadmins can create roadmaps from scratch, edit phases and topics, save them as drafts, publish them, archive/activate, reset progress and delete records. Drafts stay hidden from learners until published; demo-owned content is inspectable but protected.
+- **Full model data manager** — inspect, search and filter every stored collection: roadmaps, progress records, mentor chats, project recommendations and agent runs. Superadmins can author a roadmap once and assign it to one learner, selected learners or every active learner, then edit phases and topics, save copies as drafts, publish them, archive/activate, reset progress and delete records. Drafts stay hidden from learners until published; demo-owned content is inspectable but protected.
 - **Onboarding** — collects coding level, preferred language, daily study time and learning goal.
 - **AI roadmap generator** — Gemini creates phases, topics, explanations, time estimates, exercises and mini-projects. Progress is saved per topic.
 - **AI coding mentor** — multi-turn chat with saved history, beginner-friendly explanations, line-by-line help, hints before solutions and Hinglish support.
@@ -233,7 +233,7 @@ All routes are prefixed with `/api`. Protected routes require `Authorization: Be
 | `DELETE` | `/admin/users/:userId` | `users:delete` | Delete an account and its learning data (superadmin only) |
 | `GET` | `/admin/data/:model` | `data:read` | Paginated data directory; model is `roadmaps`, `progress`, `chats`, `projects` or `agent-runs` |
 | `GET` | `/admin/data/:model/:id` | `data:read` | Full record, owner and related context |
-| `POST` | `/admin/data/roadmaps` | `data:manage` | Create a draft or published roadmap for a learner |
+| `POST` | `/admin/data/roadmaps` | `data:manage` | Create a draft or published roadmap for one learner, selected learners or all active learners via `audience` |
 | `PATCH` | `/admin/data/roadmaps/:id` | `data:manage` | Edit roadmap details, phases, topics and exercises |
 | `PATCH` | `/admin/data/roadmaps/:id/status` | `data:manage` | Publish a draft or move a roadmap back to draft |
 | `PATCH` | `/admin/data/roadmaps/:id/active` | `data:manage` | Archive or activate a published roadmap; activation archives the learner's other active roadmap |
@@ -296,6 +296,10 @@ Enforced guardrails:
 - Deleting a user also removes their roadmaps, progress, chats, project recommendations and agent runs.
 - Every content read and mutation is permission-checked; the data service re-checks `data:manage` before any create, edit, publish/draft, archive, reset or delete.
 - Draft roadmaps are hidden from the learner and cannot be activated. Publishing makes the roadmap visible and active, and archives the learner's other active roadmaps.
+- Roadmap creation supports three audiences: `single` (one `ownerId`), `selected` (an `ownerIds` array, deduplicated) and `all` (every active learner account).
+- The `all` audience excludes demo accounts, administrators, superadmins and suspended learners. Explicit single/selected targets must be learner accounts; suspended learners can be chosen deliberately so content is ready when they return.
+- Every targeted learner receives an independent roadmap copy with fresh phase and topic IDs, keeping progress isolated per learner. Publishing a batch activates each copy and archives that learner's previously active roadmap.
+- Each copy gets its own `roadmap.created` audit entry. The entries share a `batchId` and record the audience, batch size and how many other roadmaps were archived.
 - Moving a published roadmap back to draft deactivates and hides it without deleting its phases, topics or saved completion history.
 - Editing roadmap content preserves completion for retained topic IDs, removes progress entries for deleted topics and updates stored titles/time estimates.
 - Activating a published roadmap archives the learner's other active roadmaps so each learner has one active path.
@@ -336,9 +340,9 @@ The tests use `mongodb-memory-server`, so they do not touch your development dat
 - Demo login creation, seeded roadmap/progress data and reuse of the same demo account.
 - Superadmin demo login, role/permission matrix, read-only administrator access and configuration kill switch.
 - Admin guardrails: self-management blocks, demo-account protection, last-superadmin protection and suspended-session invalidation.
-- User directory search/filter/pagination, cascade deletion of learning data and audit-log entries.
+- User directory search/filter/pagination (including demo-account filtering), cascade deletion of learning data and audit-log entries.
 - Full model data management: list/detail reads for roadmaps, progress, chats, projects and agent runs; archive/activate, progress reset, record deletion, owner search, status filters, pagination and validation.
-- Roadmap authoring: superadmin create/edit, draft/published filters, publish/draft transitions, draft visibility, activation rules and owner selection.
+- Roadmap authoring: superadmin create/edit, single/selected/all audience targeting, independent copies and topic IDs, draft/published filters, publish/draft transitions, draft visibility, activation rules, deduplication, suspended/demo/staff exclusion and audit batches.
 - Content guardrails: demo-owned content protection, roadmap/progress consistency after edits, deletion or reset, and content audit entries.
 - Roadmap statistics and topic completion, including reopening topics and cross-user access checks.
 - Practice solution hiding, one-time scoring and progress integration.

@@ -446,6 +446,9 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
 
   const handleRoadmapSaved = (data) => {
     const wasEdit = editor?.mode === 'edit';
+    const createdCount = data?.createdCount || 1;
+    const bulkCreate =
+      !wasEdit && data?.audience && data.audience !== 'single';
     setEditor(null);
     setRefreshKey((current) => current + 1);
     if (data?.record?._id && detail?.record?._id === data.record._id) {
@@ -453,7 +456,11 @@ export default function AdminDataManager({ canManage = false, onDataChanged }) {
     }
     addToast({
       type: 'success',
-      title: wasEdit ? 'Roadmap updated' : 'Roadmap created',
+      title: wasEdit
+        ? 'Roadmap updated'
+        : bulkCreate && createdCount > 1
+          ? `${createdCount} roadmaps created`
+          : 'Roadmap created',
       message: data?.message || 'The roadmap was saved.',
     });
     onDataChanged?.();

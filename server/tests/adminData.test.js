@@ -480,6 +480,251 @@ test('superadmins create, edit, publish and draft roadmaps', async () => {
   assert.ok(actions.includes('roadmap.drafted'));
 });
 
+test('superadmins copy one roadmap to every eligible learner', async () => {
+  const superadmin = await loginSuperadmin();
+  const activeA = await registerUser(app, {
+    name: 'Active Learner A',
+    email: 'active-a@example.com',
+  });
+  const activeB = await registerUser(app, {
+    name: 'Active Learner B',
+    email: 'active-b@example.com',
+  });
+  const suspended = await registerUser(app, {
+    name: 'Suspended Learner',
+    email: 'suspended-learner@example.com',
+  });
+  const staff = await registerUser(app, {
+    name: 'Staff Member',
+    email: 'staff-member@example.com',
+  });
+  const demo = await registerUser(app, {
+    name: 'Demo Copy',
+    email: 'demo-copy@example.com',
+  });
+
+  await User.updateOne({ _id: suspended.user._id }, { status: 'suspended' });
+  await promoteToAdmin(superadmin.body.token, staff.user._id);
+  await User.updateOne({ _id: demo.user._id }, { isDemo: true });
+
+  const draft = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload({ title: 'All Learners Draft' }),
+      audience: 'all',
+      status: 'draft',
+    });
+  assert.equal(draft.status, 201);
+  assert.equal(draft.body.audience, 'all');
+  assert.equal(draft.body.createdCount, 2);
+  assert.equal(draft.body.counts.requested, 2);
+  assert.equal(draft.body.counts.duplicatesRemoved, 0);
+  assert.deepEqual(
+    draft.body.items.map((item) => item.user.email).sort(),
+    ['active-a@example.com', 'active-b@example.com']
+  );
+
+  assert.equal(await Roadmap.countDocuments(), 2);
+  const draftRoadmaps = await Roadmap.find({});
+  assert.equal(new Set(draftRoadmaps.map((item) => item.userId.toString())).size, 2);
+  for (const roadmap of draftRoadmaps) {
+    assert.equal(roadmap.status, 'draft');
+    assert.equal(roadmap.isActive, false);
+    assert.equal(roadmap.publishedAt, null);
+  }
+
+  const draftTopicIds = draftRoadmaps.flatMap((roadmap) =>
+    roadmap.phases.flatMap((phase) => phase.topics.map((topic) => topic._id.toString()))
+  );
+  assert.equal(new Set(draftTopicIds).size, draftTopicIds.length);
+
+  const draftAudit = await request(app)
+    .get('/api/admin/audit-logs')
+    .set(authHeader(superadmin.body.token));
+  const batchLogs = draftAudit.body.logs.filter(
+    (log) => log.action === 'roadmap.created' && log.details.batchId === draft.body.batchId
+  );
+  assert.equal(batchLogs.length, 2);
+  assert.ok(batchLogs.every((log) => log.details.audience === 'all'));
+  assert.ok(batchLogs.every((log) => log.details.batchSize === 2));
+
+  const previousActive = await createRoadmapFixture(activeA.user._id);
+  const published = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload({ title: 'All Learners Published' }),
+      audience: 'all',
+      status: 'published',
+    });
+  assert.equal(published.status, 201);
+  assert.equal(published.body.createdCount, 2);
+  assert.equal(published.body.status, 'published');
+  assert.equal((await Roadmap.findById(previousActive._id)).isActive, false);
+
+  const activePaths = await Roadmap.find({ status: 'published', isActive: true });
+  assert.equal(activePaths.length, 2);
+  assert.deepEqual(
+    activePaths.map((item) => item.userId.toString()).sort(),
+    [activeA.user._id, activeB.user._id].sort()
+  );
+
+  const publishedAudit = await request(app)
+    .get('/api/admin/audit-logs')
+    .set(authHeader(superadmin.body.token));
+  const activeALog = publishedAudit.body.logs.find(
+    (log) =>
+      log.action === 'roadmap.created' &&
+      log.details.batchId === published.body.batchId &&
+      log.targetEmail === 'active-a@example.com'
+  );
+  assert.ok(activeALog);
+  assert.equal(activeALog.details.archivedOthers, 1);
+
+  assert.equal(await Roadmap.countDocuments({ userId: suspended.user._id }), 0);
+  assert.equal(await Roadmap.countDocuments({ userId: staff.user._id }), 0);
+  assert.equal(await Roadmap.countDocuments({ userId: demo.user._id }), 0);
+});
+
+test('selected learner batches dedupe targets and enforce learner eligibility', async () => {
+  const superadmin = await loginSuperadmin();
+  const first = await registerUser(app, {
+    name: 'Selected One',
+    email: 'selected-one@example.com',
+  });
+  const second = await registerUser(app, {
+    name: 'Selected Two',
+    email: 'selected-two@example.com',
+  });
+  const suspended = await registerUser(app, {
+    name: 'Selected Suspended',
+    email: 'selected-suspended@example.com',
+  });
+  const staff = await registerUser(app, {
+    name: 'Selected Staff',
+    email: 'selected-staff@example.com',
+  });
+  const demo = await registerUser(app, {
+    name: 'Selected Demo',
+    email: 'selected-demo@example.com',
+  });
+
+  await User.updateOne({ _id: suspended.user._id }, { status: 'suspended' });
+  await promoteToAdmin(superadmin.body.token, staff.user._id);
+  await User.updateOne({ _id: demo.user._id }, { isDemo: true });
+
+  const created = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload({ title: 'Selected Cohort Path' }),
+      audience: 'selected',
+      ownerIds: [first.user._id, first.user._id, second.user._id],
+      status: 'published',
+    });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.audience, 'selected');
+  assert.equal(created.body.createdCount, 2);
+  assert.equal(created.body.counts.requested, 3);
+  assert.equal(created.body.counts.duplicatesRemoved, 1);
+  assert.deepEqual(
+    created.body.items.map((item) => item.user.email).sort(),
+    ['selected-one@example.com', 'selected-two@example.com']
+  );
+  assert.ok(created.body.items.every((item) => item.status === 'published'));
+  assert.ok(created.body.items.every((item) => item.isActive));
+
+  const copies = await Roadmap.find({ title: 'Selected Cohort Path' });
+  assert.equal(copies.length, 2);
+  const topicIds = copies.flatMap((roadmap) =>
+    roadmap.phases.flatMap((phase) => phase.topics.map((topic) => topic._id.toString()))
+  );
+  assert.equal(new Set(topicIds).size, topicIds.length);
+
+  const suspendedCopy = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload({ title: 'Suspended Learner Path' }),
+      audience: 'selected',
+      ownerIds: [suspended.user._id],
+      status: 'draft',
+    });
+  assert.equal(suspendedCopy.status, 201);
+  assert.equal(suspendedCopy.body.createdCount, 1);
+  assert.equal(suspendedCopy.body.items[0].user.status, 'suspended');
+
+  const missing = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      audience: 'selected',
+      ownerIds: ['64b000000000000000000000', first.user._id],
+      status: 'draft',
+    });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.code, 'USER_NOT_FOUND');
+  assert.equal(await Roadmap.countDocuments({ title: 'Admin React Launchpad' }), 0);
+
+  const staffTarget = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      audience: 'selected',
+      ownerIds: [staff.user._id],
+      status: 'draft',
+    });
+  assert.equal(staffTarget.status, 422);
+  assert.equal(staffTarget.body.code, 'INVALID_LEARNER_TARGET');
+
+  const demoTarget = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      audience: 'selected',
+      ownerIds: [demo.user._id],
+      status: 'draft',
+    });
+  assert.equal(demoTarget.status, 409);
+  assert.equal(demoTarget.body.code, 'DEMO_CONTENT_PROTECTED');
+
+  const emptySelection = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      audience: 'selected',
+      ownerIds: [],
+      status: 'draft',
+    });
+  assert.equal(emptySelection.status, 422);
+
+  const unknownAudience = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(superadmin.body.token))
+    .send({
+      ...adminRoadmapPayload(),
+      audience: 'everyone',
+      ownerId: first.user._id,
+    });
+  assert.equal(unknownAudience.status, 422);
+
+  const adminBulk = await request(app)
+    .post('/api/admin/data/roadmaps')
+    .set(authHeader(staff.token))
+    .send({
+      ...adminRoadmapPayload(),
+      audience: 'all',
+      status: 'draft',
+    });
+  assert.equal(adminBulk.status, 403);
+  assert.equal(adminBulk.body.code, 'PERMISSION_DENIED');
+});
+
 test('resetting progress clears completions and roadmap topic flags', async () => {
   const superadmin = await loginSuperadmin();
   const owner = await registerUser(app, { email: 'reset@example.com' });

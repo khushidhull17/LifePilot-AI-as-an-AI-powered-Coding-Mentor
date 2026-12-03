@@ -61,6 +61,7 @@ export const adminUsersQuerySchema = z
     search: z.string().trim().max(100).optional().default(''),
     role: z.enum(['all', ...ROLES]).optional().default('all'),
     status: z.enum(['all', 'active', 'suspended']).optional().default('all'),
+    isDemo: z.enum(['all', 'true', 'false']).optional().default('all'),
     page: z.coerce.number().int().min(1).optional().default(1),
     limit: z.coerce.number().int().min(1).max(50).optional().default(12),
   })
@@ -137,10 +138,29 @@ export const adminRoadmapContentSchema = z
 
 export const adminRoadmapCreateSchema = adminRoadmapContentSchema
   .extend({
-    ownerId: objectIdSchema,
+    audience: z.enum(['single', 'selected', 'all']).optional().default('single'),
+    ownerId: objectIdSchema.optional(),
+    ownerIds: z.array(objectIdSchema).min(1).max(200).optional(),
     status: z.enum(['draft', 'published']).optional().default('draft'),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.audience === 'single' && !value.ownerId) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ownerId'],
+        message: 'Select the learner who should own this roadmap.',
+      });
+    }
+
+    if (value.audience === 'selected' && !value.ownerIds?.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ownerIds'],
+        message: 'Select at least one learner.',
+      });
+    }
+  });
 
 export const adminRoadmapStatusSchema = z
   .object({ status: z.enum(['draft', 'published']) })

@@ -31,13 +31,20 @@ export const getRoadmap = asyncHandler(async (req, res) => {
 
 export const createRoadmap = asyncHandler(async (req, res) => {
   const result = await createRoadmapRecord(req.user, req.body, req);
-  res.status(201).json({
-    ...result,
-    message:
-      result.record.status === 'published'
-        ? 'Roadmap published and activated for the learner.'
-        : 'Roadmap saved as a draft. It is hidden from the learner until published.',
-  });
+  const count = result.createdCount || 1;
+  const noun = count === 1 ? 'roadmap' : 'roadmaps';
+  const isBulk = result.audience !== 'single';
+
+  const message =
+    result.status === 'published'
+      ? isBulk
+        ? `${count} ${noun} published and activated. Previous active roadmaps were archived.`
+        : 'Roadmap published and activated for the learner.'
+      : isBulk
+        ? `${count} ${noun} saved as ${count === 1 ? 'a draft' : 'drafts'}. ${count === 1 ? 'It stays' : 'They stay'} hidden until published.`
+        : 'Roadmap saved as a draft. It is hidden from the learner until published.';
+
+  res.status(201).json({ ...result, message });
 });
 
 export const updateRoadmap = asyncHandler(async (req, res) => {
