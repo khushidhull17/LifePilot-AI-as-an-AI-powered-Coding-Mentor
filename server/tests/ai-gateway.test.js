@@ -136,6 +136,28 @@ test('an invalid key returns a clear provider-specific error', async () => {
   );
 });
 
+test('a provider timeout returns an actionable AI_TIMEOUT error', async () => {
+  env.tokenRouterApiKey = 'tr_test_key';
+  env.aiFallbacks = [];
+
+  __setAiFetchForTests(async () => {
+    const error = new Error('This operation was aborted');
+    error.name = 'AbortError';
+    throw error;
+  });
+
+  await assert.rejects(
+    () => generateText({ messages: [{ role: 'user', content: 'Hi' }] }),
+    (error) => {
+      assert.equal(error.code, 'AI_TIMEOUT');
+      assert.match(error.message, /TokenRouter/);
+      assert.match(error.message, /AI_TIMEOUT_MS/);
+      assert.match(error.message, new RegExp(`${Math.round(env.aiTimeoutMs / 1000)} seconds`));
+      return true;
+    }
+  );
+});
+
 test('tool calls are normalized and tool results are replayed', async () => {
   env.tokenRouterApiKey = 'tr_test_key';
   env.aiFallbacks = [];

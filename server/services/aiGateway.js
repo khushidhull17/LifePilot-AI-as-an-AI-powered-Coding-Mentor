@@ -179,9 +179,10 @@ export function mapAiError(error, provider) {
   }
 
   if (/timeout|timed out|deadline|aborted|ETIMEDOUT|ECONNRESET|fetch failed/i.test(lower)) {
+    const seconds = Math.round(env.aiTimeoutMs / 1000);
     return new ApiError(
       504,
-      'The AI took too long to respond or the connection failed. Please try again.',
+      `${label} did not respond within ${seconds} seconds or the connection failed. Try again, raise AI_TIMEOUT_MS, or configure a faster model or fallback provider.`,
       'AI_TIMEOUT'
     );
   }

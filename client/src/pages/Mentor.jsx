@@ -21,7 +21,7 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Markdown from '../components/Markdown.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { api, errorMessage, isAiSetupError } from '../lib/api.js';
+import { AI_REQUEST_TIMEOUT, api, errorMessage, isAiSetupError } from '../lib/api.js';
 import { cn, timeAgo } from '../lib/utils.js';
 
 const suggestions = [
@@ -151,10 +151,14 @@ export default function Mentor() {
     setError('');
 
     try {
-      const { data } = await api.post('/mentor/chat', {
-        ...(activeChatId ? { chatId: activeChatId } : {}),
-        message: text,
-      });
+      const { data } = await api.post(
+        '/mentor/chat',
+        {
+          ...(activeChatId ? { chatId: activeChatId } : {}),
+          message: text,
+        },
+        { timeout: AI_REQUEST_TIMEOUT }
+      );
       setChat(data.chat);
       setActiveChatId(data.chat._id);
       await loadChats();

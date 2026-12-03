@@ -14,7 +14,7 @@ import {
 import PageHeader from '../components/PageHeader.jsx';
 import SetupNotice from '../components/SetupNotice.jsx';
 import Markdown from '../components/Markdown.jsx';
-import { api, errorMessage, isAiSetupError } from '../lib/api.js';
+import { AI_REQUEST_TIMEOUT, api, errorMessage, isAiSetupError } from '../lib/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { cn } from '../lib/utils.js';
 
@@ -96,12 +96,16 @@ export default function Debugger() {
 
     setLoading(true);
     try {
-      const { data } = await api.post('/debugger/analyze', {
-        code,
-        language,
-        errorMessage,
-        question,
-      });
+      const { data } = await api.post(
+        '/debugger/analyze',
+        {
+          code,
+          language,
+          errorMessage,
+          question,
+        },
+        { timeout: AI_REQUEST_TIMEOUT }
+      );
       setAnalysis(data.analysis);
       addToast({
         type: 'success',

@@ -126,6 +126,7 @@ JWT_EXPIRES_IN=7d
 
 AI_PROVIDER=tokenrouter
 AI_FALLBACKS=gemini,grok,linkai,deepseek
+AI_TIMEOUT_MS=300000
 TOKEN_ROUTER_API_KEY=your_tokenrouter_key
 TOKEN_ROUTER_MODEL=deepseek/deepseek-v4.1-flash-1017-free
 
@@ -160,7 +161,8 @@ How routing works:
 - `AI_PROVIDER=tokenrouter` is the default. Set it to `gemini`, `grok`, `linkai` or `deepseek` to use another provider first.
 - `AI_FALLBACKS` defaults to `gemini,grok,linkai,deepseek`. Only providers with a key (and a model, for LinkAI) are used; missing keys are skipped safely. Set `AI_FALLBACKS=none` to disable fallbacks.
 - If a provider rejects the key, hits a quota, cannot use its model or times out, the gateway tries the next configured provider. If every provider fails, the API returns a stable `AI_*` error code.
-- `AI_MODEL` overrides only the default provider's model. `AI_TIMEOUT_MS` controls the OpenAI-compatible request timeout.
+- `AI_MODEL` overrides only the default provider's model. `AI_TIMEOUT_MS` sets each provider request's timeout (default `300000` ms). The web client waits a little longer so the server's provider-specific error reaches the page first.
+- A full roadmap is the longest AI request. With the default free TokenRouter model it can take a few minutes; chat, debugging and project ideas normally finish much faster.
 - OpenAI-compatible providers (TokenRouter, Grok, LinkAI, DeepSeek) share one request format. Gemini's native SDK is normalized to the same text/JSON/tool-call interface.
 - `/api/health` reports the active provider and model name. API keys never leave the server.
 
@@ -240,7 +242,7 @@ All variables live in `server/.env` (server-side only).
 | `AI_PROVIDER` | No | `tokenrouter` | Default AI provider: `tokenrouter`, `gemini`, `grok`, `linkai` or `deepseek` |
 | `AI_FALLBACKS` | No | `gemini,grok,linkai,deepseek` | Comma-separated fallback providers, or `none` |
 | `AI_MODEL` | No | empty | Overrides only the default provider's model |
-| `AI_TIMEOUT_MS` | No | `60000` | Timeout for OpenAI-compatible provider requests |
+| `AI_TIMEOUT_MS` | No | `300000` | Per-provider AI request timeout in milliseconds |
 | `TOKEN_ROUTER_API_KEY` | For AI | empty | TokenRouter API key (default provider) |
 | `TOKEN_ROUTER_MODEL` | No | `deepseek/deepseek-v4.1-flash-1017-free` | TokenRouter model |
 | `GEMINI_API_KEY` | For AI | empty | Google Gemini API key |
@@ -428,7 +430,7 @@ When `client/dist` exists, Express serves the built React app and its client-sid
 | AI pages show a setup notice | Add `TOKEN_ROUTER_API_KEY` or another provider key to `server/.env`, then restart the server. |
 | `AI_AUTH_FAILED` | The named provider rejected its key. Check the environment variable in the error message (`TOKEN_ROUTER_API_KEY`, `GEMINI_API_KEY`, etc.). |
 | `AI_MODEL_ERROR` | Check the named provider's model variable, such as `TOKEN_ROUTER_MODEL`, `GEMINI_MODEL` or `LINK_AI_MODEL`. |
-| `AI_TIMEOUT` | Raise `AI_TIMEOUT_MS` or check the provider/network connection. |
+| `AI_TIMEOUT` | A full roadmap can take several minutes on slower free models. Raise `AI_TIMEOUT_MS`, check the provider/network connection, or configure a faster model or fallback provider. |
 | Rate-limit errors | Wait for the 15-minute window to reset or raise `AI_RATE_LIMIT`. The gateway automatically tries configured fallbacks first. |
 | Tests cannot start MongoDB on Windows | Install the Microsoft Visual C++ Redistributable, then rerun `npm test`. |
 

@@ -6,6 +6,11 @@ export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (token) => localStorage.setItem(TOKEN_KEY, token);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
+// Full roadmap generation can take several minutes on slower free models.
+// Keep this a little longer than the server's AI_TIMEOUT_MS (300s) so the
+// server's provider-specific error reaches the page first.
+export const AI_REQUEST_TIMEOUT = 330_000;
+
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
   timeout: 90_000,

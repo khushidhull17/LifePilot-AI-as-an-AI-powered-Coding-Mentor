@@ -18,7 +18,7 @@ import SetupNotice from '../components/SetupNotice.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { api, errorMessage, isAiSetupError } from '../lib/api.js';
+import { AI_REQUEST_TIMEOUT, api, errorMessage, isAiSetupError } from '../lib/api.js';
 import { cn, formatDate } from '../lib/utils.js';
 import { levelLabels } from '../lib/navigation.js';
 
@@ -54,7 +54,11 @@ export default function Projects() {
     setGenerating(true);
     setError('');
     try {
-      const { data } = await api.post('/projects/recommend', { count: 3 });
+      const { data } = await api.post(
+        '/projects/recommend',
+        { count: 3 },
+        { timeout: AI_REQUEST_TIMEOUT }
+      );
       setRecommendation(data.recommendation);
       addToast({
         type: 'success',

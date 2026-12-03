@@ -30,7 +30,7 @@ import Markdown from '../components/Markdown.jsx';
 import Spinner from '../components/Spinner.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { api, errorMessage, isAiSetupError } from '../lib/api.js';
+import { AI_REQUEST_TIMEOUT, api, errorMessage, isAiSetupError } from '../lib/api.js';
 import { cn, greeting, minutesLabel, timeAgo } from '../lib/utils.js';
 
 const activityMeta = {
@@ -173,7 +173,11 @@ export default function Dashboard() {
     setAgentError('');
     setAgentRun(null);
     try {
-      const { data } = await api.post('/agent/run', { message: text });
+      const { data } = await api.post(
+        '/agent/run',
+        { message: text },
+        { timeout: AI_REQUEST_TIMEOUT }
+      );
       setAgentRun(data.run);
       setAgentPrompt('');
       await loadSummary(true);

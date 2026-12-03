@@ -72,7 +72,9 @@ export const env = {
   aiProvider,
   aiFallbacks,
   aiModel: process.env.AI_MODEL?.trim() || '',
-  aiTimeoutMs: Math.max(5_000, Number(process.env.AI_TIMEOUT_MS || 60_000) || 60_000),
+  // Full roadmaps can take several minutes on slower free models. This is a
+  // per-provider request timeout; the client uses a slightly longer deadline.
+  aiTimeoutMs: Math.max(5_000, Number(process.env.AI_TIMEOUT_MS || 300_000) || 300_000),
   tokenRouterApiKey: (
     process.env.TOKEN_ROUTER_API_KEY ||
     process.env.TOKENROUTER_API_KEY ||

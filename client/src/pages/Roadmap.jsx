@@ -28,7 +28,7 @@ import SetupNotice from '../components/SetupNotice.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { api, errorMessage, isAiSetupError } from '../lib/api.js';
+import { AI_REQUEST_TIMEOUT, api, errorMessage, isAiSetupError } from '../lib/api.js';
 import { cn, formatDate, minutesLabel } from '../lib/utils.js';
 import { levelLabels } from '../lib/navigation.js';
 
@@ -125,7 +125,11 @@ export default function Roadmap() {
     setGenerating(true);
     setGenerateError('');
     try {
-      await api.post('/roadmap/generate', { focus: focus.trim() || undefined });
+      await api.post(
+        '/roadmap/generate',
+        { focus: focus.trim() || undefined },
+        { timeout: AI_REQUEST_TIMEOUT }
+      );
       setGenerateOpen(false);
       setFocus('');
       addToast({
