@@ -78,7 +78,7 @@ const steps = [
   {
     number: '02',
     title: 'Get your personal roadmap',
-    description: 'Gemini designs progressive phases with topics, exercises and mini-projects.',
+    description: 'The AI gateway designs progressive phases with topics, exercises and mini-projects.',
     icon: Wand2,
   },
   {
@@ -482,7 +482,7 @@ export default function Landing() {
           <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
             <span>MERN</span>
             <span className="h-1 w-1 rounded-full bg-slate-300" />
-            <span>Gemini</span>
+            <span>Multi-provider AI</span>
             <span className="h-1 w-1 rounded-full bg-slate-300" />
             <span>Made with care</span>
           </div>

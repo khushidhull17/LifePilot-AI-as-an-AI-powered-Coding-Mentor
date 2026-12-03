@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import { env, isAiConfigured } from './config/env.js';
+import { getAiStatus } from './services/aiGateway.js';
 
 async function start() {
   await connectDB(env.mongoUri);
@@ -8,9 +9,15 @@ async function start() {
   const app = createApp();
   const server = app.listen(env.port, () => {
     console.log(`LifePilot API running on http://localhost:${env.port}`);
-    if (!isAiConfigured()) {
+    const ai = getAiStatus();
+    if (ai.configured) {
+      const fallbacks = ai.fallbacks.map((provider) => provider.label).join(', ');
+      console.log(
+        `AI provider: ${ai.label} (${ai.model})${fallbacks ? ` • fallbacks: ${fallbacks}` : ''}`
+      );
+    } else {
       console.warn(
-        'AI features are disabled: add GEMINI_API_KEY to server/.env to enable roadmap generation, mentor chat, debugging and project ideas.'
+        'AI features are disabled: add TOKEN_ROUTER_API_KEY (or another provider key) to server/.env to enable roadmap generation, mentor chat, debugging and project ideas.'
       );
     }
   });

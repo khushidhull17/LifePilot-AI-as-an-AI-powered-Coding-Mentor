@@ -1,14 +1,26 @@
 import { KeyRound, ArrowUpRight } from 'lucide-react';
 
-export default function SetupNotice({ compact = false, title = 'AI needs a Gemini API key' }) {
+const providerLinks = [
+  ['TokenRouter', 'https://tokenrouter.com'],
+  ['Gemini', 'https://aistudio.google.com/apikey'],
+  ['Grok', 'https://x.ai/api'],
+  ['LinkAI', 'https://docs.link-ai.cc'],
+  ['DeepSeek', 'https://platform.deepseek.com/api_keys'],
+];
+
+export default function SetupNotice({ compact = false, title = 'AI is not configured yet' }) {
   if (compact) {
     return (
       <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-900">
         <KeyRound className="mt-0.5 h-4 w-4 shrink-0" />
         <p className="leading-relaxed">
-          {title}. Add <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold">GEMINI_API_KEY</code> to{' '}
-          <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold">server/.env</code> and restart the
-          server.
+          {title}. Add{' '}
+          <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold">
+            TOKEN_ROUTER_API_KEY
+          </code>{' '}
+          (or another provider key) to{' '}
+          <code className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold">server/.env</code> and
+          restart the server.
         </p>
       </div>
     );
@@ -23,24 +35,37 @@ export default function SetupNotice({ compact = false, title = 'AI needs a Gemin
         <div className="min-w-0">
           <h3 className="font-display text-base font-bold text-ink">{title}</h3>
           <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-            LifePilot uses Google Gemini for real AI responses. Add your key to{' '}
+            LifePilot routes AI calls through a provider gateway. TokenRouter is the default, and
+            Gemini, Grok, LinkAI and DeepSeek can be added as direct providers or fallbacks. Add at
+            least one key to{' '}
             <code className="rounded-md bg-white px-1.5 py-0.5 text-xs font-semibold text-ink-soft">
               server/.env
             </code>{' '}
             and restart the API server.
           </p>
-          <div className="code-block mt-4 max-w-md">
-            <pre className="!p-3 !text-xs">GEMINI_API_KEY=your_gemini_api_key</pre>
+          <div className="code-block mt-4 max-w-lg">
+            <pre className="!p-3 !text-xs">{`AI_PROVIDER=tokenrouter
+TOKEN_ROUTER_API_KEY=tr_your_key
+TOKEN_ROUTER_MODEL=deepseek/deepseek-v4.1-flash-1017-free`}</pre>
           </div>
-          <a
-            href="https://aistudio.google.com/apikey"
-            target="_blank"
-            rel="noreferrer"
-            className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800"
-          >
-            Get a free Gemini API key
-            <ArrowUpRight className="h-4 w-4" />
-          </a>
+          <p className="mt-3 text-xs leading-relaxed text-ink-muted">
+            Set <code className="font-semibold">AI_FALLBACKS=none</code> to disable fallbacks, or
+            list providers such as <code className="font-semibold">gemini,grok,deepseek</code>.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2">
+            {providerLinks.map(([label, href]) => (
+              <a
+                key={label}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800"
+              >
+                {label} keys
+                <ArrowUpRight className="h-4 w-4" />
+              </a>
+            ))}
+          </div>
         </div>
       </div>
     </div>

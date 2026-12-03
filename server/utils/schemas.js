@@ -234,7 +234,7 @@ export const practiceQuerySchema = z
   })
   .strict();
 
-/* ---------- Shapes expected from Gemini ---------- */
+/* ---------- Shapes expected from AI providers ---------- */
 
 const aiTopicSchema = z.object({
   title: z.string().trim().min(3).max(160),

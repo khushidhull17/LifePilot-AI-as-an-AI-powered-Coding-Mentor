@@ -406,7 +406,7 @@ export default function Mentor() {
                 onKeyDown={handleComposerKeyDown}
                 rows={1}
                 maxLength={4000}
-                placeholder={aiConfigured ? 'Ask your mentor anything... (Shift+Enter for a new line)' : 'Add GEMINI_API_KEY to enable the mentor'}
+                placeholder={aiConfigured ? 'Ask your mentor anything... (Shift+Enter for a new line)' : 'Configure an AI provider to enable the mentor'}
                 className="input max-h-32 min-h-[46px] resize-none py-3"
                 disabled={sending || !aiConfigured}
               />

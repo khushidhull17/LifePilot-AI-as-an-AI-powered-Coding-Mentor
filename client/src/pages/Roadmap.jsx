@@ -558,7 +558,7 @@ export default function Roadmap() {
         description={
           roadmap
             ? 'Your current roadmap will be archived and the new one becomes active. Completed topic history stays in your activity feed.'
-            : 'Gemini will design a personal path using your profile and daily study time.'
+            : 'The AI gateway will design a personal path using your profile and daily study time.'
         }
         footer={
           <div className="flex justify-end gap-2">
@@ -597,7 +597,7 @@ export default function Roadmap() {
             <div className="rounded-2xl border border-brand-100 bg-brand-50/50 p-5">
               <div className="flex items-center gap-2 text-sm font-semibold text-brand-700">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Gemini is designing your phases, topics and projects...
+                The AI is designing your phases, topics and projects...
               </div>
               <p className="mt-2 text-xs leading-relaxed text-ink-muted">
                 This usually takes 20–40 seconds. Keep this tab open.

@@ -5,7 +5,15 @@ import request from 'supertest';
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
 process.env.AI_RATE_LIMIT = '100';
+process.env.AI_PROVIDER = 'tokenrouter';
+process.env.AI_FALLBACKS = 'none';
+process.env.AI_MODEL = '';
+process.env.TOKEN_ROUTER_API_KEY = '';
 process.env.GEMINI_API_KEY = '';
+process.env.GROK_API_KEY = '';
+process.env.XAI_API_KEY = '';
+process.env.LINK_AI_API_KEY = '';
+process.env.DEEPSEEK_API_KEY = '';
 
 export async function startTestApp() {
   const mongo = await MongoMemoryServer.create();

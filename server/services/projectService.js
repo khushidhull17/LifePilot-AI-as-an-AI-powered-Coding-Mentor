@@ -1,5 +1,5 @@
 import { ProjectRecommendation } from '../models/ProjectRecommendation.js';
-import { generateJson } from './geminiService.js';
+import { generateJson } from './aiService.js';
 import { projectsPrompt } from './prompts.js';
 import { projectListSchema } from '../utils/schemas.js';
 import { getActiveRoadmap } from './roadmapService.js';

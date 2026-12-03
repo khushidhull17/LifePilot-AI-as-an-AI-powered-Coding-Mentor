@@ -1,9 +1,9 @@
-import { generateJson } from './geminiService.js';
+import { generateJson } from './aiService.js';
 import { debuggerPrompt } from './prompts.js';
 import { debuggerAnalysisSchema } from '../utils/schemas.js';
 
 /**
- * Analyse code with Gemini. The code is only ever sent as text in a prompt:
+ * Analyse code with the configured AI provider. The code is only ever sent as text in a prompt:
  * LifePilot never executes user-submitted code on the server.
  */
 export async function analyseCode({ code, language, errorMessage, question }) {

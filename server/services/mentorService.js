@@ -1,5 +1,5 @@
 import { Chat } from '../models/Chat.js';
-import { generateChatReply } from './geminiService.js';
+import { generateChatReply } from './aiService.js';
 import { mentorSystemPrompt } from './prompts.js';
 import { getActiveRoadmap } from './roadmapService.js';
 import { computeRoadmapStats } from '../utils/roadmap.js';

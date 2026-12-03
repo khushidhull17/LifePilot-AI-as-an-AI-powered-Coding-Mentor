@@ -7,7 +7,8 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import mongoose from 'mongoose';
 import apiRoutes from './routes/index.js';
-import { env, isAiConfigured } from './config/env.js';
+import { env } from './config/env.js';
+import { getAiStatus } from './services/aiGateway.js';
 import { apiLimiter } from './middleware/rateLimit.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { ApiError } from './utils/ApiError.js';
@@ -69,13 +70,20 @@ export function createApp() {
   }
 
   app.get('/api/health', (req, res) => {
+    const ai = getAiStatus();
+
     res.json({
       status: 'ok',
       service: 'LifePilot AI API',
       database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-      aiConfigured: isAiConfigured(),
+      aiConfigured: ai.configured,
+      aiProvider: ai.provider,
+      aiProviderLabel: ai.label,
+      aiModel: ai.model,
+      aiFallbacks: ai.fallbacks.map((provider) => provider.name),
       superadminDemoEnabled: env.superadminDemoEnabled,
-      model: env.geminiModel,
+      // Kept for older clients that read `model` directly.
+      model: ai.model,
       time: new Date().toISOString(),
     });
   });

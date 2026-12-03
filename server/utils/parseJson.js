@@ -1,5 +1,5 @@
 /**
- * Gemini sometimes wraps JSON in markdown fences or adds a sentence around it.
+ * AI models sometimes wrap JSON in markdown fences or add a sentence around it.
  * This helper extracts the first valid JSON object/array in a safe way.
  */
 export function parseJsonFromText(text) {

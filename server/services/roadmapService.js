@@ -1,5 +1,5 @@
 import { Roadmap } from '../models/Roadmap.js';
-import { generateJson } from './geminiService.js';
+import { generateJson } from './aiService.js';
 import { roadmapPrompt } from './prompts.js';
 import { roadmapPlanSchema } from '../utils/schemas.js';
 import { computeRoadmapStats, flattenTopics } from '../utils/roadmap.js';
@@ -16,7 +16,7 @@ export const getActiveRoadmap = (userId) =>
   });
 
 /**
- * Ask Gemini for a structured roadmap and store it only after validation.
+ * Ask the configured AI provider for a structured roadmap and store it only after validation.
  * Existing roadmaps are archived (not deleted) so history is preserved.
  */
 export async function generateRoadmap(user, overrides = {}) {

@@ -17,6 +17,6 @@ export class ApiError extends Error {
 export const aiNotConfiguredError = () =>
   new ApiError(
     503,
-    'AI features are not configured yet. Add GEMINI_API_KEY to server/.env and restart the server.',
+    'AI features are not configured yet. Add TOKEN_ROUTER_API_KEY (or another provider key) to server/.env and restart the server.',
     'AI_NOT_CONFIGURED'
   );

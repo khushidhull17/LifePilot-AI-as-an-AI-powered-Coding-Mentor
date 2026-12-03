@@ -4,19 +4,19 @@
 
 LifePilot AI is a full-stack MERN application that acts as a personal coding mentor for beginners. It creates a personalized learning roadmap, explains concepts in beginner-friendly English or Hinglish, debugs submitted code, provides practice challenges, tracks real progress and recommends projects worth building.
 
-The app uses **real Gemini API responses** and **real MongoDB data** for roadmaps, chats, scores and progress. There are no hard-coded dashboard statistics or fake AI answers.
+The app uses **real AI provider responses** through a multi-provider gateway and **real MongoDB data** for roadmaps, chats, scores and progress. There are no hard-coded dashboard statistics or fake AI answers.
 
 ---
 
 ## Features
 
 - **Authentication** — registration, login, JWT sessions, hashed passwords and protected routes.
-- **One-click demo logins** — the login page opens a shared learner account with a preloaded roadmap, progress and practice history, or a shared superadmin account that opens the administration workspace. Both are created automatically on first use, so the whole app can be explored without signing up or configuring Gemini.
+- **One-click demo logins** — the login page opens a shared learner account with a preloaded roadmap, progress and practice history, or a shared superadmin account that opens the administration workspace. Both are created automatically on first use, so the whole app can be explored without signing up or configuring an AI provider.
 - **Roles and permissions** — learners, administrators and superadmins, enforced by permission checks on every administration route. Administrators get read-only oversight of users and content; superadmins can change roles, suspend accounts, manage every stored model and delete records.
 - **Admin control room** — live platform metrics, a searchable/paginated user directory, account actions and an append-only audit log, all backed by real MongoDB data.
 - **Full model data manager** — inspect, search and filter every stored collection: roadmaps, progress records, mentor chats, project recommendations and agent runs. Superadmins can author a roadmap once and assign it to one learner, selected learners or every active learner, then edit phases and topics, save copies as drafts, publish them, archive/activate, reset progress and delete records. Drafts stay hidden from learners until published; demo-owned content is inspectable but protected.
 - **Onboarding** — collects coding level, preferred language, daily study time and learning goal.
-- **AI roadmap generator** — Gemini creates phases, topics, explanations, time estimates, exercises and mini-projects. Progress is saved per topic.
+- **AI roadmap generator** — the configured AI provider (TokenRouter by default) creates phases, topics, explanations, time estimates, exercises and mini-projects. Progress is saved per topic.
 - **AI coding mentor** — multi-turn chat with saved history, beginner-friendly explanations, line-by-line help, hints before solutions and Hinglish support.
 - **AI code debugger** — explains what is wrong, why it happened, how to fix it, shows corrected code and teaches prevention.
 - **Practice zone** — 17 curated beginner/intermediate/advanced challenges with filters, hints, optional local attempts and explanations. Solutions stay hidden until a challenge is marked solved.
@@ -34,7 +34,7 @@ The app uses **real Gemini API responses** and **real MongoDB data** for roadmap
 | Frontend | React 19, Vite, React Router, Tailwind CSS, Lucide React |
 | Backend | Node.js, Express 4 |
 | Database | MongoDB, Mongoose |
-| AI | Google Gemini via `@google/genai` |
+| AI | Multi-provider gateway: TokenRouter (default), Gemini, Grok, LinkAI, DeepSeek |
 | Auth | JWT, bcryptjs |
 | Validation | Zod |
 | Tests | Node test runner, Supertest, mongodb-memory-server |
@@ -59,7 +59,7 @@ LifePilot-AI/
 │   ├── tailwind.config.js
 │   └── vite.config.js
 ├── server/                   # Express REST API
-│   ├── config/               # Environment, database and Gemini setup
+│   ├── config/               # Environment, database and AI provider config
 │   ├── controllers/          # Request handlers
 │   ├── data/                 # Curated practice challenge content
 │   ├── middleware/           # Auth, validation, errors, rate limits
@@ -85,7 +85,7 @@ LifePilot-AI/
 
 - **Node.js 20 or newer**
 - **MongoDB 7+** running locally, or a free MongoDB Atlas cluster
-- **Google Gemini API key** — optional for browsing, required for all AI features. Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+- **AI provider key** — optional for browsing, required for all AI features. TokenRouter is the default; direct Gemini, Grok, LinkAI and DeepSeek keys are also supported. Get a TokenRouter key at [tokenrouter.com](https://tokenrouter.com).
 
 ### 1. Install dependencies
 
@@ -115,7 +115,7 @@ Generate a strong JWT secret:
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Paste it into `server/.env` as `JWT_SECRET`, then fill in your MongoDB URI and Gemini key:
+Paste it into `server/.env` as `JWT_SECRET`, then fill in your MongoDB URI and at least one AI provider key:
 
 ```env
 PORT=5000
@@ -123,15 +123,48 @@ NODE_ENV=development
 MONGODB_URI=mongodb://127.0.0.1:27017/lifepilot
 JWT_SECRET=your-long-random-secret
 JWT_EXPIRES_IN=7d
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
+
+AI_PROVIDER=tokenrouter
+AI_FALLBACKS=gemini,grok,linkai,deepseek
+TOKEN_ROUTER_API_KEY=your_tokenrouter_key
+TOKEN_ROUTER_MODEL=deepseek/deepseek-v4.1-flash-1017-free
+
+# Optional direct providers or fallbacks
+GEMINI_API_KEY=
+GROK_API_KEY=
+LINK_AI_API_KEY=
+LINK_AI_MODEL=
+DEEPSEEK_API_KEY=
+
 CLIENT_URL=http://localhost:5173
 AI_RATE_LIMIT=30
 ```
 
 > Never commit `server/.env`. It is excluded by `.gitignore`; only `.env.example` belongs in Git.
 
-### 3. Start the app
+### 3. AI provider gateway
+
+Every AI feature goes through `server/services/aiGateway.js`. It supports text generation, JSON generation, mentor chat and agent tool calling across five providers:
+
+| Provider | Default model | Required variables |
+| --- | --- | --- |
+| **TokenRouter** (default) | `deepseek/deepseek-v4.1-flash-1017-free` | `TOKEN_ROUTER_API_KEY` |
+| Gemini | `gemini-2.5-flash` | `GEMINI_API_KEY` |
+| Grok | `grok-4.7` | `GROK_API_KEY` or `XAI_API_KEY` |
+| LinkAI | Set explicitly | `LINK_AI_API_KEY`, `LINK_AI_MODEL` (or `AI_MODEL` when LinkAI is the default) |
+| DeepSeek | `deepseek-chat` | `DEEPSEEK_API_KEY` |
+
+How routing works:
+
+- Providers are tried in order: `AI_PROVIDER` first, then `AI_FALLBACKS`.
+- `AI_PROVIDER=tokenrouter` is the default. Set it to `gemini`, `grok`, `linkai` or `deepseek` to use another provider first.
+- `AI_FALLBACKS` defaults to `gemini,grok,linkai,deepseek`. Only providers with a key (and a model, for LinkAI) are used; missing keys are skipped safely. Set `AI_FALLBACKS=none` to disable fallbacks.
+- If a provider rejects the key, hits a quota, cannot use its model or times out, the gateway tries the next configured provider. If every provider fails, the API returns a stable `AI_*` error code.
+- `AI_MODEL` overrides only the default provider's model. `AI_TIMEOUT_MS` controls the OpenAI-compatible request timeout.
+- OpenAI-compatible providers (TokenRouter, Grok, LinkAI, DeepSeek) share one request format. Gemini's native SDK is normalized to the same text/JSON/tool-call interface.
+- `/api/health` reports the active provider and model name. API keys never leave the server.
+
+### 4. Start the app
 
 Make sure MongoDB is running, then from the project root:
 
@@ -147,13 +180,13 @@ Register an account, complete onboarding and generate your first roadmap. In a h
 
 The superadmin demo is a high-privilege shared account, so it is enabled outside production and disabled in production by default. Set `ENABLE_SUPERADMIN_DEMO=true` only on a private or throwaway demo deployment if you need it there; leave it unset or `false` on any public site.
 
-### 4. Running without a Gemini key
+### 5. Running without an AI key
 
-Set `GEMINI_API_KEY=` (blank) and restart the server. Authentication, onboarding, practice challenges and progress tracking still work. AI pages show a clear setup notice instead of failing silently or returning fake content.
+Leave every provider key blank and restart the server. The gateway skips unconfigured providers, and authentication, onboarding, practice challenges and progress tracking still work. AI pages show a clear setup notice instead of failing silently or returning fake content.
 
-The demo account does not depend on Gemini: its sample roadmap, completed topics and solved challenges are seeded into MongoDB the first time someone uses the demo login. Dashboard statistics are calculated from those saved records, not hard-coded. Because the demo account is shared, changes made during a demo are visible to the next visitor.
+The demo account does not depend on AI: its sample roadmap, completed topics and solved challenges are seeded into MongoDB the first time someone uses the demo login. Dashboard statistics are calculated from those saved records, not hard-coded. Because the demo account is shared, changes made during a demo are visible to the next visitor.
 
-### 5. Seed dummy data for every model
+### 6. Seed dummy data for every model
 
 With MongoDB running, add realistic sample data for users, roadmaps, progress, mentor chats, project recommendations, agent runs and audit logs:
 
@@ -204,11 +237,25 @@ All variables live in `server/.env` (server-side only).
 | `MONGODB_URI` | Yes | `mongodb://127.0.0.1:27017/lifepilot` | MongoDB connection string |
 | `JWT_SECRET` | Yes in production | Development fallback | Secret used to sign JWTs |
 | `JWT_EXPIRES_IN` | No | `7d` | JWT lifetime |
+| `AI_PROVIDER` | No | `tokenrouter` | Default AI provider: `tokenrouter`, `gemini`, `grok`, `linkai` or `deepseek` |
+| `AI_FALLBACKS` | No | `gemini,grok,linkai,deepseek` | Comma-separated fallback providers, or `none` |
+| `AI_MODEL` | No | empty | Overrides only the default provider's model |
+| `AI_TIMEOUT_MS` | No | `60000` | Timeout for OpenAI-compatible provider requests |
+| `TOKEN_ROUTER_API_KEY` | For AI | empty | TokenRouter API key (default provider) |
+| `TOKEN_ROUTER_MODEL` | No | `deepseek/deepseek-v4.1-flash-1017-free` | TokenRouter model |
 | `GEMINI_API_KEY` | For AI | empty | Google Gemini API key |
 | `GEMINI_MODEL` | No | `gemini-2.5-flash` | Gemini model name |
+| `GROK_API_KEY` | For AI | empty | xAI Grok API key (`XAI_API_KEY` also accepted) |
+| `GROK_MODEL` | No | `grok-4.7` | Grok model name |
+| `LINK_AI_API_KEY` | For AI | empty | LinkAI API key |
+| `LINK_AI_MODEL` | For AI | empty | LinkAI model name; required when LinkAI is enabled (or set `AI_MODEL` if LinkAI is the default) |
+| `DEEPSEEK_API_KEY` | For AI | empty | DeepSeek official API key |
+| `DEEPSEEK_MODEL` | No | `deepseek-chat` | DeepSeek model name |
 | `CLIENT_URL` | No | `http://localhost:5173` | Allowed CORS origin (comma-separated values supported) |
 | `AI_RATE_LIMIT` | No | `30` | AI requests per user per 15 minutes |
 | `ENABLE_SUPERADMIN_DEMO` | No | `true` outside production, `false` in production | Enables the one-click superadmin demo login. Only use on a private demo deployment. |
+
+Provider base URLs can be overridden with `TOKEN_ROUTER_BASE_URL`, `GROK_BASE_URL` (or `XAI_BASE_URL`), `LINK_AI_BASE_URL` and `DEEPSEEK_BASE_URL`. They are only needed for self-hosted gateways or region-specific endpoints.
 
 The frontend uses `/api` by default through the Vite proxy. For a separately hosted frontend, set `VITE_API_URL` to the API base URL at build time.
 
@@ -265,7 +312,7 @@ All routes are prefixed with `/api`. Protected routes require `Authorization: Be
 | `POST` | `/agent/runs/:runId/confirm` | Yes | Approve a pending agent action |
 | `POST` | `/agent/runs/:runId/dismiss` | Yes | Reject a pending agent action |
 
-AI endpoints are rate-limited per authenticated user. Errors use stable codes such as `AI_NOT_CONFIGURED`, `AI_AUTH_FAILED`, `AI_BUSY`, `AI_INVALID_RESPONSE` and `AI_RATE_LIMITED`, which the frontend turns into helpful messages.
+AI endpoints are rate-limited per authenticated user. Errors use stable codes such as `AI_NOT_CONFIGURED`, `AI_AUTH_FAILED`, `AI_BUSY`, `AI_MODEL_ERROR`, `AI_TIMEOUT`, `AI_EMPTY_RESPONSE`, `AI_INVALID_RESPONSE` and `AI_RATE_LIMITED`, which the frontend turns into helpful messages.
 
 ---
 
@@ -312,7 +359,7 @@ Enforced guardrails:
 
 ## AI agent safety
 
-LifePilot's agent uses controlled Gemini function calling with five tools:
+LifePilot's agent uses controlled AI function calling through the provider gateway with five tools:
 
 - `getUserProgress`
 - `getNextLearningTask`
@@ -347,7 +394,8 @@ The tests use `mongodb-memory-server`, so they do not touch your development dat
 - Roadmap statistics and topic completion, including reopening topics and cross-user access checks.
 - Practice solution hiding, one-time scoring and progress integration.
 - Agent confirmation, dismissal, ownership checks and roadmap replacement.
-- Missing Gemini key handling and AI validation-before-provider behavior.
+- AI gateway routing: TokenRouter as the default OpenAI-compatible provider, provider fallback after rate limits, clear auth/model errors, Gemini native content/tool-schema conversion, and tool-call replay for the agent.
+- Missing AI key handling and AI validation-before-provider behavior.
 - JSON parsing, date helpers, roadmap calculations and Zod schemas.
 
 Verify the production frontend build:
@@ -367,7 +415,7 @@ npm run build
 npm start
 ```
 
-When `client/dist` exists, Express serves the built React app and its client-side routes. Set `NODE_ENV=production`, a strong `JWT_SECRET`, a production MongoDB URI and the Gemini key in the server environment before starting.
+When `client/dist` exists, Express serves the built React app and its client-side routes. Set `NODE_ENV=production`, a strong `JWT_SECRET`, a production MongoDB URI and at least one AI provider key in the server environment before starting.
 
 ---
 
@@ -377,10 +425,11 @@ When `client/dist` exists, Express serves the built React app and its client-sid
 | --- | --- |
 | `Cannot reach the server` | Confirm the API is running on port 5000 and MongoDB is reachable. |
 | API exits with a MongoDB error | Start MongoDB locally or use an Atlas connection string. |
-| AI pages show a setup notice | Add `GEMINI_API_KEY` to `server/.env` and restart the server. |
-| `AI_AUTH_FAILED` | The Gemini key is invalid or lacks access to the configured model. |
-| `AI_MODEL_ERROR` | Check `GEMINI_MODEL`; the default is `gemini-2.5-flash`. |
-| Rate-limit errors | Wait for the 15-minute window to reset or raise `AI_RATE_LIMIT`. |
+| AI pages show a setup notice | Add `TOKEN_ROUTER_API_KEY` or another provider key to `server/.env`, then restart the server. |
+| `AI_AUTH_FAILED` | The named provider rejected its key. Check the environment variable in the error message (`TOKEN_ROUTER_API_KEY`, `GEMINI_API_KEY`, etc.). |
+| `AI_MODEL_ERROR` | Check the named provider's model variable, such as `TOKEN_ROUTER_MODEL`, `GEMINI_MODEL` or `LINK_AI_MODEL`. |
+| `AI_TIMEOUT` | Raise `AI_TIMEOUT_MS` or check the provider/network connection. |
+| Rate-limit errors | Wait for the 15-minute window to reset or raise `AI_RATE_LIMIT`. The gateway automatically tries configured fallbacks first. |
 | Tests cannot start MongoDB on Windows | Install the Microsoft Visual C++ Redistributable, then rerun `npm test`. |
 
 ---
@@ -393,5 +442,6 @@ When `client/dist` exists, Express serves the built React app and its client-sid
 - One user can never read or modify another user's roadmap, chats, progress or agent runs. Administrators get read-only access to platform data; only superadmins can mutate it.
 - The data manager is an administrative view over the same MongoDB models used by the learner app. There is no separate copy of the data.
 - Administration permissions are checked on the server for every request; hiding a button in the UI is never treated as security.
-- API keys stay on the server. Nothing sensitive is exposed through Vite environment variables.
+- All AI features share one gateway, so changing `AI_PROVIDER` switches roadmap generation, mentor chat, debugging, project ideas and the agent without code changes.
+- API keys stay on the server. Nothing sensitive is exposed through Vite environment variables, and the health endpoint only reports provider/model names.
 - The superadmin demo is a shared, full-permission account. It is intended for private demos only and is disabled in production by default.

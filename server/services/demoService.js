@@ -9,7 +9,7 @@ import { ApiError } from '../utils/ApiError.js';
 /**
  * A ready-made roadmap for the demo account. It is sample content, not an AI
  * response: the demo is clearly labelled in the UI and exists so visitors can
- * explore every screen without signing up or configuring a Gemini key.
+ * explore every screen without signing up or configuring an AI key.
  */
 const demoRoadmapPlan = () => ({
   title: 'React Full-Stack Launchpad',

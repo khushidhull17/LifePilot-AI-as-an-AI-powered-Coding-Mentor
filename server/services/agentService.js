@@ -1,14 +1,11 @@
-import { Type } from '@google/genai';
 import { AgentRun } from '../models/AgentRun.js';
-import { env } from '../config/env.js';
-import { getGeminiClient } from '../config/gemini.js';
 import { ApiError } from '../utils/ApiError.js';
 import { agentSystemPrompt } from './prompts.js';
 import { calculateProgressSnapshot } from './agentTools.js';
 import { getActiveRoadmap, findTopic, saveRoadmapPlan, setTopicCompletion } from './roadmapService.js';
 import { generateProjectRecommendations } from './projectService.js';
 import { recordMilestone } from './progressService.js';
-import { mapGeminiError } from './geminiService.js';
+import { createToolChat, mapAiError } from './aiService.js';
 import {
   saveRoadmapArgsSchema,
   updateTopicArgsSchema,
@@ -21,21 +18,21 @@ const toolDeclarations = [
   {
     name: 'getUserProgress',
     description: 'Read the learner’s roadmap completion, streak, challenge score and next topic.',
-    parameters: { type: Type.OBJECT, properties: {} },
+    parameters: { type: 'object', properties: {} },
   },
   {
     name: 'getNextLearningTask',
     description: 'Read the next incomplete roadmap topic, including its topicId.',
-    parameters: { type: Type.OBJECT, properties: {} },
+    parameters: { type: 'object', properties: {} },
   },
   {
     name: 'recommendProjects',
     description: 'Generate project ideas based on the learner’s language, level and completed topics.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
         count: {
-          type: Type.NUMBER,
+          type: 'number',
           description: 'How many projects to recommend, from 1 to 3.',
         },
       },
@@ -46,10 +43,10 @@ const toolDeclarations = [
     description:
       'Propose marking a roadmap topic complete or incomplete. This requires user confirmation before it is applied.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
-        topicId: { type: Type.STRING, description: 'A 24-character topic id returned by a read tool.' },
-        completed: { type: Type.BOOLEAN, description: 'True to complete the topic, false to reopen it.' },
+        topicId: { type: 'string', description: 'A 24-character topic id returned by a read tool.' },
+        completed: { type: 'boolean', description: 'True to complete the topic, false to reopen it.' },
       },
       required: ['topicId', 'completed'],
     },
@@ -59,28 +56,28 @@ const toolDeclarations = [
     description:
       'Propose replacing the active roadmap with a new personalized roadmap. This requires user confirmation.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
-        title: { type: Type.STRING },
-        description: { type: Type.STRING },
+        title: { type: 'string' },
+        description: { type: 'string' },
         phases: {
-          type: Type.ARRAY,
+          type: 'array',
           items: {
-            type: Type.OBJECT,
+            type: 'object',
             properties: {
-              title: { type: Type.STRING },
-              description: { type: Type.STRING },
-              estimatedHours: { type: Type.NUMBER },
+              title: { type: 'string' },
+              description: { type: 'string' },
+              estimatedHours: { type: 'number' },
               topics: {
-                type: Type.ARRAY,
+                type: 'array',
                 items: {
-                  type: Type.OBJECT,
+                  type: 'object',
                   properties: {
-                    title: { type: Type.STRING },
-                    explanation: { type: Type.STRING },
-                    estimatedMinutes: { type: Type.NUMBER },
-                    exercises: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    miniProject: { type: Type.STRING },
+                    title: { type: 'string' },
+                    explanation: { type: 'string' },
+                    estimatedMinutes: { type: 'number' },
+                    exercises: { type: 'array', items: { type: 'string' } },
+                    miniProject: { type: 'string' },
                   },
                   required: ['title', 'explanation', 'estimatedMinutes'],
                 },
@@ -190,22 +187,18 @@ async function executeTool(user, name, args) {
 }
 
 export async function runAgent(user, message) {
-  const ai = getGeminiClient();
-  const chat = ai.chats.create({
-    model: env.geminiModel,
-    config: {
-      systemInstruction: agentSystemPrompt(user),
-      tools: [{ functionDeclarations: toolDeclarations }],
-      temperature: 0.4,
-      maxOutputTokens: 3072,
-    },
+  const chat = createToolChat({
+    systemInstruction: agentSystemPrompt(user),
+    tools: toolDeclarations,
+    temperature: 0.4,
+    maxOutputTokens: 3072,
   });
 
   let response;
   try {
-    response = await chat.sendMessage({ message });
+    response = await chat.send(message);
   } catch (error) {
-    throw mapGeminiError(error);
+    throw mapAiError(error);
   }
 
   const pendingActions = [];
@@ -213,10 +206,10 @@ export async function runAgent(user, message) {
   let steps = 0;
   let toolCalls = 0;
 
-  while (response.functionCalls?.length && steps < MAX_TOOL_ROUNDS && toolCalls < MAX_TOOL_CALLS) {
-    const parts = [];
+  while (response.toolCalls?.length && steps < MAX_TOOL_ROUNDS && toolCalls < MAX_TOOL_CALLS) {
+    const results = [];
 
-    for (const call of response.functionCalls) {
+    for (const call of response.toolCalls) {
       if (toolCalls >= MAX_TOOL_CALLS) break;
       toolCalls += 1;
       trace.push(call.name || 'unknown_tool');
@@ -228,21 +221,19 @@ export async function runAgent(user, message) {
       );
       pendingActions.push(...newActions);
 
-      parts.push({
-        functionResponse: {
-          name: call.name,
-          ...(call.id ? { id: call.id } : {}),
-          response: toolResponse,
-        },
+      results.push({
+        id: call.id,
+        name: call.name,
+        response: toolResponse,
       });
     }
 
-    if (!parts.length) break;
+    if (!results.length) break;
 
     try {
-      response = await chat.sendMessage({ message: parts });
+      response = await chat.sendToolResults(results);
     } catch (error) {
-      throw mapGeminiError(error);
+      throw mapAiError(error);
     }
     steps += 1;
   }

@@ -352,9 +352,21 @@ export default function Settings() {
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
                 <span className="text-ink-muted">AI status</span>
                 <span className={health?.aiConfigured ? 'font-semibold text-emerald-600' : 'font-semibold text-amber-600'}>
-                  {health ? (health.aiConfigured ? 'Gemini connected' : 'API key needed') : 'Checking...'}
+                  {health
+                    ? health.aiConfigured
+                      ? `${health.aiProviderLabel || 'AI'} connected`
+                      : 'API key needed'
+                    : 'Checking...'}
                 </span>
               </div>
+              {health?.aiConfigured ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
+                  <span className="shrink-0 text-ink-muted">AI model</span>
+                  <span className="truncate text-right font-semibold text-ink" title={health.aiModel}>
+                    {health.aiModel || '—'}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
                 <span className="text-ink-muted">Database</span>
                 <span className="font-semibold text-ink capitalize">{health?.database || 'Checking...'}</span>

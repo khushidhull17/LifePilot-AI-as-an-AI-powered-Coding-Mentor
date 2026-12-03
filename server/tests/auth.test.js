@@ -192,7 +192,11 @@ test('health endpoint reports database connectivity without leaking secrets', as
   assert.equal(response.body.status, 'ok');
   assert.equal(response.body.database, 'connected');
   assert.equal(response.body.aiConfigured, false);
+  assert.equal(response.body.aiProvider, 'tokenrouter');
+  assert.equal(response.body.aiProviderLabel, 'TokenRouter');
+  assert.equal(response.body.aiModel, '');
   assert.equal(response.body.geminiApiKey, undefined);
+  assert.equal(response.body.tokenRouterApiKey, undefined);
 });
 
 test('CORS allows the API origin and configured client origins but blocks others', async () => {
