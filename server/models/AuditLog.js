@@ -28,6 +28,12 @@ const auditLogSchema = new mongoose.Schema(
         'chat.deleted',
         'project.deleted',
         'agent_run.deleted',
+        'billing.plan_created',
+        'billing.plan_updated',
+        'billing.plan_archived',
+        'billing.subscription_assigned',
+        'billing.subscription_cancelled',
+        'billing.tokens_adjusted',
       ],
     },
     targetId: {

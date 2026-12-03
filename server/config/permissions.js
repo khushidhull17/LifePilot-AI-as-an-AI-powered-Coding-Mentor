@@ -15,6 +15,8 @@ export const PERMISSIONS = Object.freeze({
   USERS_DELETE: 'users:delete',
   DATA_READ: 'data:read',
   DATA_MANAGE: 'data:manage',
+  BILLING_READ: 'billing:read',
+  BILLING_MANAGE: 'billing:manage',
   AUDIT_READ: 'audit:read',
 });
 
@@ -42,6 +44,10 @@ export const PERMISSION_LABELS = {
     'Inspect roadmaps, progress, mentor chats, project recommendations and agent runs',
   [PERMISSIONS.DATA_MANAGE]:
     'Create, edit and publish roadmaps, reset progress and delete platform records',
+  [PERMISSIONS.BILLING_READ]:
+    'Inspect plans, subscriptions, token balances, payments and billing events',
+  [PERMISSIONS.BILLING_MANAGE]:
+    'Create and edit plans, assign subscriptions, adjust tokens and cancel billing',
   [PERMISSIONS.AUDIT_READ]: 'Read the administrator audit log',
 };
 
@@ -51,6 +57,7 @@ export const ROLE_PERMISSIONS = {
     PERMISSIONS.ADMIN_ACCESS,
     PERMISSIONS.USERS_READ,
     PERMISSIONS.DATA_READ,
+    PERMISSIONS.BILLING_READ,
     PERMISSIONS.AUDIT_READ,
   ],
   superadmin: Object.values(PERMISSIONS),

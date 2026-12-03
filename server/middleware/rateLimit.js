@@ -26,6 +26,22 @@ export const authLimiter = rateLimit({
 });
 
 /**
+ * Checkout and confirmation are sensitive, so they get a tighter per-user
+ * budget than the general API. Falls back to IP before authentication.
+ */
+export const billingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?._id?.toString() || ipKeyGenerator(req.ip),
+  message: {
+    message: 'Too many billing attempts. Please wait a few minutes and try again.',
+    code: 'BILLING_RATE_LIMITED',
+  },
+});
+
+/**
  * AI calls cost money and can be abused, so authenticated users get a
  * smaller per-user budget. Falls back to IP for unauthenticated requests.
  */

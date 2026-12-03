@@ -10,6 +10,19 @@ if (isProduction && !process.env.JWT_SECRET?.trim()) {
   throw new Error('JWT_SECRET must be set in production.');
 }
 
+const billingCurrency = (process.env.BILLING_CURRENCY || 'INR').trim().toUpperCase();
+if (!['INR', 'USD'].includes(billingCurrency)) {
+  throw new Error('BILLING_CURRENCY must be INR or USD.');
+}
+
+const parseTokenCost = (name, fallback) => {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} must be a whole number of zero or more.`);
+  }
+  return value;
+};
+
 export const AI_PROVIDERS = ['tokenrouter', 'gemini', 'grok', 'linkai', 'deepseek'];
 
 const providerAliases = new Map([
@@ -116,6 +129,48 @@ export const env = {
     superadminDemoFlag === undefined || superadminDemoFlag === ''
       ? !isProduction
       : ['1', 'true', 'yes', 'on'].includes(superadminDemoFlag),
+  billingCurrency,
+  // Fixed token costs per AI action. They are checked and deducted server-side
+  // before the provider is called, then refunded automatically on failure.
+  tokenCosts: {
+    roadmap: parseTokenCost('TOKEN_COST_ROADMAP', 5),
+    mentor: parseTokenCost('TOKEN_COST_MENTOR', 1),
+    debugger: parseTokenCost('TOKEN_COST_DEBUGGER', 2),
+    projects: parseTokenCost('TOKEN_COST_PROJECTS', 2),
+    agent: parseTokenCost('TOKEN_COST_AGENT', 3),
+  },
+  // Razorpay: key id is safe to hand to the checkout widget; the secret and
+  // webhook secret must never reach the browser.
+  razorpayKeyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
+  razorpayKeySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),
+  razorpayWebhookSecret: (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim(),
+  // Stripe: secret key and webhook secret stay on the server only.
+  stripeSecretKey: (process.env.STRIPE_SECRET_KEY || '').trim(),
+  stripeWebhookSecret: (process.env.STRIPE_WEBHOOK_SECRET || '').trim(),
+  stripeApiVersion: (process.env.STRIPE_API_VERSION || '2024-06-20').trim(),
+};
+
+const firstClientUrl = (env.clientUrl || 'http://localhost:5173')
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean)[0];
+
+export const billingReturnBase = firstClientUrl.replace(/\/$/, '');
+
+export const isPaymentGatewayConfigured = (gateway) => {
+  if (gateway === 'razorpay') {
+    return Boolean(env.razorpayKeyId && env.razorpayKeySecret);
+  }
+  if (gateway === 'stripe') {
+    return Boolean(env.stripeSecretKey);
+  }
+  return false;
+};
+
+export const isWebhookConfigured = (gateway) => {
+  if (gateway === 'razorpay') return Boolean(env.razorpayWebhookSecret);
+  if (gateway === 'stripe') return Boolean(env.stripeWebhookSecret);
+  return false;
 };
 
 /**
