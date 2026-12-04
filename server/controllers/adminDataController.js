@@ -5,6 +5,7 @@ import {
   deleteChat,
   deleteProjectRecord,
   deleteRoadmap,
+  generateRoadmapPreview,
   getAgentRunRecord,
   getChatRecord,
   getProgressRecord,
@@ -45,6 +46,14 @@ export const createRoadmap = asyncHandler(async (req, res) => {
         : 'Roadmap saved as a draft. It is hidden from the learner until published.';
 
   res.status(201).json({ ...result, message });
+});
+
+export const generateRoadmap = asyncHandler(async (req, res) => {
+  const result = await generateRoadmapPreview(req.user, req.body);
+  res.json({
+    ...result,
+    message: 'AI roadmap draft generated. Review and edit it before saving.',
+  });
 });
 
 export const updateRoadmap = asyncHandler(async (req, res) => {

@@ -8,6 +8,9 @@ import { ProjectRecommendation } from '../models/ProjectRecommendation.js';
 import { Roadmap } from '../models/Roadmap.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
+import { generateJson } from './aiService.js';
+import { roadmapPrompt } from './prompts.js';
+import { roadmapPlanSchema } from '../utils/schemas.js';
 
 const escapeRegex = (value = '') => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const USER_SEARCH_LIMIT = 1000;
@@ -534,6 +537,60 @@ export async function createRoadmapRecord(actor, payload, req) {
   }
 
   return batch;
+}
+
+/**
+ * Generate a roadmap plan with AI for admin review. Nothing is saved; the
+ * admin can edit the result in the editor and then create it manually.
+ */
+export async function generateRoadmapPreview(actor, payload) {
+  assertManageAccess(actor);
+
+  const syntheticUser = {
+    name: 'Learner',
+    skillLevel: payload.skillLevel || 'beginner',
+    preferredLanguage: payload.language || 'programming',
+    learningGoal: payload.learningGoal,
+    dailyStudyTime: payload.dailyStudyTime || 60,
+  };
+
+  // Keep the preview compact so free/slow models return valid JSON reliably.
+  // Admins can expand phases and topics in the editor after generation.
+  const prompt = `${roadmapPrompt(syntheticUser, {
+    language: payload.language || undefined,
+    skillLevel: payload.skillLevel || undefined,
+    goal: payload.learningGoal,
+    focus: payload.focus || undefined,
+  })}
+
+Important size limits for this draft:
+- Return 4 to 6 phases.
+- Return 3 to 4 topics per phase.
+- Keep explanations to 1-2 short sentences.
+- Give exactly 2 exercises per topic.
+- Keep miniProject to one short sentence.
+- Output compact JSON only.`;
+
+  const request = {
+    systemInstruction:
+      'You are a curriculum designer for beginner programmers. Return only valid, compact JSON that matches the requested shape exactly.',
+    prompt,
+    schema: roadmapPlanSchema,
+    temperature: 0.4,
+    maxOutputTokens: 3500,
+  };
+
+  let plan;
+  try {
+    plan = await generateJson(request);
+  } catch (error) {
+    // Free models sometimes return malformed JSON; one extra attempt with a
+    // stricter low-temperature pass gives the admin a usable draft.
+    if (error?.code !== 'AI_INVALID_RESPONSE') throw error;
+    plan = await generateJson({ ...request, temperature: 0.2 });
+  }
+
+  return { plan };
 }
 
 export async function updateRoadmapRecord(actor, id, payload, req) {

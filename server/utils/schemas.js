@@ -166,6 +166,16 @@ export const adminRoadmapStatusSchema = z
   .object({ status: z.enum(['draft', 'published']) })
   .strict();
 
+export const adminRoadmapGenerateSchema = z
+  .object({
+    learningGoal: z.string().trim().min(5).max(300),
+    language: z.string().trim().max(80).optional().default(''),
+    skillLevel: z.enum(['absolute-beginner', 'beginner', 'intermediate']).optional().default('beginner'),
+    dailyStudyTime: z.coerce.number().int().min(15).max(480).optional().default(60),
+    focus: z.string().trim().max(300).optional().default(''),
+  })
+  .strict();
+
 export const generateRoadmapSchema = z
   .object({
     goal: z.string().trim().max(300).optional(),

@@ -9,6 +9,7 @@ import {
 } from '../controllers/adminController.js';
 import {
   createRoadmap,
+  generateRoadmap,
   getAgentRun,
   getAgentRuns,
   getChat,
@@ -42,6 +43,7 @@ import {
 } from '../controllers/adminBillingController.js';
 import { requirePermission, protect } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { aiLimiter } from '../middleware/rateLimit.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import {
   adminAdjustTokensSchema,
@@ -60,6 +62,7 @@ import {
   adminRoadmapActiveSchema,
   adminRoadmapContentSchema,
   adminRoadmapCreateSchema,
+  adminRoadmapGenerateSchema,
   adminRoadmapQuerySchema,
   adminRoadmapStatusSchema,
   adminSubscriptionsQuerySchema,
@@ -107,6 +110,13 @@ router.get(
   requirePermission(PERMISSIONS.DATA_READ),
   validate({ query: adminRoadmapQuerySchema }),
   getRoadmaps
+);
+router.post(
+  '/data/roadmaps/generate',
+  requirePermission(PERMISSIONS.DATA_MANAGE),
+  aiLimiter,
+  validate({ body: adminRoadmapGenerateSchema }),
+  generateRoadmap
 );
 router.post(
   '/data/roadmaps',

@@ -392,6 +392,15 @@ export default function AdminRoadmapEditor({
   const [status, setStatus] = useState('draft');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [builderMode, setBuilderMode] = useState('manual');
+  const [generating, setGenerating] = useState(false);
+  const [aiForm, setAiForm] = useState({
+    learningGoal: '',
+    language: '',
+    skillLevel: 'beginner',
+    dailyStudyTime: 60,
+    focus: '',
+  });
 
   const [owners, setOwners] = useState([]);
   const [ownersLoading, setOwnersLoading] = useState(false);
@@ -433,6 +442,15 @@ export default function AdminRoadmapEditor({
 
     setError('');
     setSaving(false);
+    setGenerating(false);
+    setBuilderMode('manual');
+    setAiForm({
+      learningGoal: '',
+      language: '',
+      skillLevel: 'beginner',
+      dailyStudyTime: 60,
+      focus: '',
+    });
     setOwnerSearch('');
     setCollapsedPhases([]);
     setAudience('single');
@@ -554,8 +572,62 @@ export default function AdminRoadmapEditor({
     );
   };
 
+  const applyGeneratedPlan = (plan) => {
+    setForm((current) => ({
+      ...current,
+      title: plan.title || current.title,
+      description: plan.description || current.description,
+      learningGoal: aiForm.learningGoal.trim() || current.learningGoal,
+      language: aiForm.language.trim() || current.language,
+      skillLevel: aiForm.skillLevel || current.skillLevel,
+      phases: (plan.phases || []).map((phase) => ({
+        clientId: localKey('phase'),
+        title: phase.title || '',
+        description: phase.description || '',
+        estimatedHours: Number(phase.estimatedHours) || 8,
+        topics: (phase.topics || []).map((topic) => ({
+          clientId: localKey('topic'),
+          title: topic.title || '',
+          explanation: topic.explanation || '',
+          estimatedMinutes: Number(topic.estimatedMinutes) || 45,
+          exercises: Array.isArray(topic.exercises) ? topic.exercises.join('\n') : '',
+          miniProject: topic.miniProject || '',
+        })),
+      })),
+    }));
+    setCollapsedPhases([]);
+    setBuilderMode('manual');
+  };
+
+  const generateWithAi = async () => {
+    setError('');
+    if (aiForm.learningGoal.trim().length < 5) {
+      setError('Add a learning goal (at least 5 characters) so the AI knows what to build.');
+      return;
+    }
+
+    setGenerating(true);
+    try {
+      const { data } = await api.post('/admin/data/roadmaps/generate', {
+        learningGoal: aiForm.learningGoal.trim(),
+        language: aiForm.language.trim(),
+        skillLevel: aiForm.skillLevel,
+        dailyStudyTime: Number(aiForm.dailyStudyTime) || 60,
+        focus: aiForm.focus.trim(),
+      });
+      if (!data?.plan?.phases?.length) {
+        throw new Error('The AI did not return a usable roadmap plan.');
+      }
+      applyGeneratedPlan(data.plan);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   const close = () => {
-    if (!saving) onClose();
+    if (!saving && !generating) onClose();
   };
 
   const submit = async (event) => {
@@ -747,10 +819,132 @@ export default function AdminRoadmapEditor({
           />
         )}
 
+        {!isEdit ? (
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 font-display text-base font-bold text-ink">
+                  <Sparkles className="h-4 w-4 text-brand-600" />
+                  Build the roadmap
+                </h3>
+                <p className="mt-1 text-xs text-ink-muted">
+                  Generate a draft with AI, then review and edit it before saving. Or build it manually from scratch.
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                {[
+                  { value: 'manual', label: 'Manual' },
+                  { value: 'ai', label: 'Generate with AI' },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setBuilderMode(option.value)}
+                    className={cn(
+                      'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                      builderMode === option.value
+                        ? 'bg-white text-brand-700 shadow-sm ring-1 ring-slate-200'
+                        : 'text-slate-500 hover:text-slate-700'
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {builderMode === 'ai' ? (
+              <div className="space-y-4 rounded-xl border border-brand-100 bg-brand-50/40 p-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Learning goal" className="sm:col-span-2" hint="What should the learner be able to do after this roadmap?">
+                    <input
+                      value={aiForm.learningGoal}
+                      onChange={(event) => setAiForm((current) => ({ ...current, learningGoal: event.target.value }))}
+                      className="input"
+                      placeholder="e.g. Build and deploy full-stack MERN apps"
+                      maxLength={300}
+                    />
+                  </Field>
+                  <Field label="Language / track">
+                    <input
+                      value={aiForm.language}
+                      onChange={(event) => setAiForm((current) => ({ ...current, language: event.target.value }))}
+                      className="input"
+                      placeholder="e.g. JavaScript"
+                      maxLength={80}
+                    />
+                  </Field>
+                  <Field label="Skill level">
+                    <select
+                      value={aiForm.skillLevel}
+                      onChange={(event) => setAiForm((current) => ({ ...current, skillLevel: event.target.value }))}
+                      className="input"
+                    >
+                      {skillLevels.filter((level) => level.value).map((level) => (
+                        <option key={level.value} value={level.value}>
+                          {level.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Daily study time (minutes)">
+                    <input
+                      type="number"
+                      min={15}
+                      max={480}
+                      value={aiForm.dailyStudyTime}
+                      onChange={(event) => setAiForm((current) => ({ ...current, dailyStudyTime: event.target.value }))}
+                      className="input"
+                    />
+                  </Field>
+                  <Field label="Extra focus (optional)">
+                    <input
+                      value={aiForm.focus}
+                      onChange={(event) => setAiForm((current) => ({ ...current, focus: event.target.value }))}
+                      className="input"
+                      placeholder="e.g. projects, interviews, fundamentals"
+                      maxLength={300}
+                    />
+                  </Field>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={generateWithAi}
+                    className="btn-primary"
+                    disabled={generating}
+                  >
+                    {generating ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Generating draft...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4" />
+                        Generate draft with AI
+                      </>
+                    )}
+                  </button>
+                  <p className="text-[11px] text-ink-muted">
+                    {generating
+                      ? 'Generating can take 30–90 seconds on the free AI model. Keep this window open.'
+                      : 'This fills the form below. You can edit every phase and topic before saving.'}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-ink-muted">
+                Fill in the overview and phases below by hand. You can switch to AI generation at any time.
+              </p>
+            )}
+          </section>
+        ) : null}
+
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <div>
             <h3 className="flex items-center gap-2 font-display text-base font-bold text-ink">
-              <Sparkles className="h-4 w-4 text-brand-600" />
+              <BookOpenCheck className="h-4 w-4 text-brand-600" />
               Roadmap overview
             </h3>
             <p className="mt-1 text-xs text-ink-muted">
